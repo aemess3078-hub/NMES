@@ -70,6 +70,7 @@
     "test:ai-api-authorization": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-ai-api-authorization.ts",
     "test:inspection-spec-routing-integrity": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-inspection-spec-routing-integrity.ts",
     "test:sales-order-lifecycle": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-sales-order-lifecycle.ts",
+    "test:standardless-defect-flow": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-standardless-defect-flow.ts",
     "test:bom-integrity": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-bom-integrity.ts",
     "test:numbering-rule-management": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-numbering-rule-management.ts",
     "test:login-lockout": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-login-lockout.ts",

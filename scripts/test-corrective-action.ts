@@ -252,17 +252,24 @@ const actionsSource = fs.readFileSync("src/lib/actions/defect-corrective-action.
   assertTrue(!hasDelete, "T20. defect-corrective-action.actions.ts는 delete 함수를 export하지 않음(물리 삭제 미제공, 상태전이/수정만 가능)")
 }
 
-// ─── T21: deleteQualityInspection 정리 순서에 조치이력이 포함됨(source-check) ─
+// ─── T21: deleteQualityInspection 이 조치이력(RESTRICT FK)을 보호함(source-check) ─
+// F07 이후 정책: 시정조치가 매달린 불량 기록이 있는 검사는 삭제 전에 거부된다(조치이력을 지우지 않는다).
+// 실제 DB 동작은 test-quality-delete-history.ts 가 검증한다.
 {
   const qualityActionsSource = fs.readFileSync("src/lib/actions/quality.actions.ts", "utf8")
+  const helperSource = fs.readFileSync("src/lib/actions/quality-inspection-integrity.helpers.ts", "utf8")
   const fnStart = qualityActionsSource.indexOf("export async function deleteQualityInspection")
   const fnBody = qualityActionsSource.slice(fnStart, qualityActionsSource.indexOf("\nexport async function", fnStart + 1))
-  const idxCorrectiveAction = fnBody.indexOf("defectCorrectiveAction.deleteMany")
+  const helperStart = helperSource.indexOf("export async function assertInspectionHistoryMutable")
+  const helperBody = helperSource.slice(helperStart, helperSource.indexOf("\n}\n", helperStart))
+  const idxGuard = fnBody.indexOf("assertInspectionHistoryMutable(tx, id, tenantId)")
   const idxDefectRecord = fnBody.indexOf("defectRecord.deleteMany")
   const idxInspectionDelete = fnBody.indexOf("qualityInspection.delete(")
+  const loadsCorrectiveActions = helperBody.includes("correctiveActions: { select")
+  const rejectsWhenDefects = /defectRecords\.length > 0\)\s*\{\s*throw new Error\("연결된 품질 이력이 있어/.test(helperBody)
   assertTrue(
-    idxCorrectiveAction >= 0 && idxCorrectiveAction < idxDefectRecord && idxDefectRecord < idxInspectionDelete,
-    "T21. deleteQualityInspection이 DefectCorrectiveAction(RESTRICT FK)도 DefectRecord보다 먼저 정리해 참조무결성을 지킴"
+    idxGuard >= 0 && idxGuard < idxDefectRecord && idxDefectRecord < idxInspectionDelete && loadsCorrectiveActions && rejectsWhenDefects,
+    "T21. deleteQualityInspection 은 시정조치가 매달린 불량 기록이 있으면 삭제 전에 거부해 DefectCorrectiveAction(RESTRICT FK)과 조치이력을 보존함"
   )
 }
 

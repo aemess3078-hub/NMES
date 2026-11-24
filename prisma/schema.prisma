@@ -1854,7 +1854,8 @@ enum InspectionStage {
 model QualityInspection {
   id                   String            @id @default(cuid())
   workOrderOperationId String
-  inspectionSpecId     String
+  // A-01: 검사기준이 없는 불량 등록(POP)을 허용하기 위해 nullable. 기준이 있으면 기존대로 연결한다.
+  inspectionSpecId     String?
   inspectorId          String
   stage                InspectionStage   @default(MID)
   result               InspectionResult?
@@ -1863,7 +1864,7 @@ model QualityInspection {
   lotId                String?
 
   workOrderOperation WorkOrderOperation @relation(fields: [workOrderOperationId], references: [id])
-  inspectionSpec     InspectionSpec     @relation(fields: [inspectionSpecId], references: [id])
+  inspectionSpec     InspectionSpec?    @relation(fields: [inspectionSpecId], references: [id], onDelete: Restrict)
   inspector          Profile            @relation(fields: [inspectorId], references: [id])
   lot                Lot?               @relation(fields: [lotId], references: [id], onDelete: Restrict)
 

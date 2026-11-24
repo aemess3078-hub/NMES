@@ -11,7 +11,7 @@ import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth
 export type InspectionStageRow = {
   id: string
   workOrderOperationId: string
-  inspectionSpecId: string
+  inspectionSpecId: string | null
   inspectorId: string
   lotId: string | null
   stage: InspectionStage

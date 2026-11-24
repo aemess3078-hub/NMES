@@ -101,7 +101,7 @@ export function InspectionDetailDialog({
           <InfoRow label="공정" value={`${op.name} (seq.${op.seq})`} />
           <InfoRow
             label="검사기준"
-            value={`${inspection.inspectionSpec.item.name} v${inspection.inspectionSpec.version}`}
+            value={inspection.inspectionSpec ? `${inspection.inspectionSpec.item.name} v${inspection.inspectionSpec.version}` : "검사기준 없음"}
           />
           <InfoRow label="검사자" value={inspection.inspector.name} />
           <InfoRow

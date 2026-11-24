@@ -17,8 +17,8 @@ export type SelfInspectionDefectDetail = {
  * POP 자주검사용 InspectionSpec을 조회한다.
  * 1) 해당 (품목 + 공정) 정확 매칭 ACTIVE 스펙
  * 2) 해당 품목의 ACTIVE 스펙(공정 무관)
- * 3) 테넌트의 임의 ACTIVE 스펙
- * 모두 없으면 null. (호출부에서 명확한 에러 처리)
+ * 둘 다 없으면 null — 이 경우 검사기준 없이 불량을 기록한다(A-01, 대원 방식).
+ * 예전의 "테넌트의 임의 ACTIVE 스펙" 폴백은 관련 없는 기준에 불량이 묶여 통계·SPC 해석을 왜곡하므로 제거했다.
  */
 async function resolveSelfInspectionSpecId(
   tx: SelfInspectionTx,
@@ -45,14 +45,7 @@ async function resolveSelfInspectionSpecId(
     orderBy: [{ updatedAt: "desc" }, { version: "desc" }],
     select: { id: true },
   })
-  if (byItem) return byItem.id
-
-  const anySpec = await tx.inspectionSpec.findFirst({
-    where: { tenantId: params.tenantId, status: "ACTIVE" },
-    orderBy: [{ updatedAt: "desc" }, { version: "desc" }],
-    select: { id: true },
-  })
-  return anySpec?.id ?? null
+  return byItem?.id ?? null
 }
 
 /**
@@ -90,16 +83,12 @@ export async function recordSelfInspectionDefects(
     itemId: params.itemId,
     routingOperationId: params.routingOperationId,
   })
-  if (!inspectionSpecId) {
-    throw new Error(
-      "POP 자주검사를 위한 검사표준이 없습니다. 검사표준관리에서 해당 품목의 검사표준을 먼저 등록해 주세요."
-    )
-  }
+  // inspectionSpecId 가 null 이면 검사기준 없이 기록한다(불량코드·수량·처분은 그대로 저장, 측정값 없음).
 
   const inspection = await tx.qualityInspection.create({
     data: {
       workOrderOperationId: params.workOrderOperationId,
-      inspectionSpecId,
+      inspectionSpecId: inspectionSpecId ?? null,
       inspectorId: params.inspectorProfileId,
       stage: InspectionStage.MID,
       result: InspectionResult.FAIL,

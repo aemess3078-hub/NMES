@@ -204,49 +204,48 @@ assertEqual(buildAnalysisStatusWhere("UNANALYZED"), { causeAnalysis: null }, "C1
   )
 }
 
-// ─── C15~C17: deleteQualityInspection tenant 검증 + 삭제 순서 (source-check) ─
+// ─── C15~C17: deleteQualityInspection tenant 검증 + 삭제 순서 + 품질 이력 보호 (source-check) ─
+// F07("품질/CAPA 이력 보호") 이후 정책: 불량 기록(원인분석·시정조치·재발방지가 매달린 이력)이 하나라도 있는 검사는
+// 삭제 자체를 막는다. 따라서 RESTRICT FK 보호는 "원인분석을 먼저 지우는" 방식이 아니라
+// "이력이 있으면 삭제를 시작하기 전에 거부"하는 방식으로 달성된다. 실제 DB 동작은 test-quality-delete-history.ts 가 검증한다.
 {
   const fnStart = qualityActionsSource.indexOf("export async function deleteQualityInspection")
   const nextFnStart = qualityActionsSource.indexOf("\nexport async function", fnStart + 1)
-  const fnBody = qualityActionsSource.slice(fnStart, nextFnStart > 0 ? nextFnStart : fnStart + 1600)
+  const fnBody = qualityActionsSource.slice(fnStart, nextFnStart > 0 ? nextFnStart : fnStart + 2400)
+  const helperSource = fs.readFileSync("src/lib/actions/quality-inspection-integrity.helpers.ts", "utf8")
+  const helperStart = helperSource.indexOf("export async function assertInspectionHistoryMutable")
+  const helperBody = helperSource.slice(helperStart, helperSource.indexOf("\n}\n", helperStart))
 
-  const idxGetTenantId = fnBody.indexOf("getTenantId()")
-  const idxOwnershipCheck = fnBody.indexOf("tx.qualityInspection.findFirst(")
-  const idxThrow = fnBody.indexOf('throw new Error("검사 기록을 찾을 수 없습니다.")')
-  const idxCauseAnalysis = fnBody.indexOf("defectCauseAnalysis.deleteMany")
+  const idxActorTenant = fnBody.indexOf("const tenantId = actor.tenantId")
+  const idxGuard = fnBody.indexOf("assertInspectionHistoryMutable(tx, id, tenantId)")
   const idxMeasurement = fnBody.indexOf("inspectionMeasurement.deleteMany")
   const idxDefectRecord = fnBody.indexOf("defectRecord.deleteMany")
   const idxInspectionDelete = fnBody.indexOf("qualityInspection.delete(")
 
-  const ownershipWherePattern = /where:\s*\{\s*id,\s*workOrderOperation:\s*\{\s*workOrder:\s*\{\s*tenantId\s*\}\s*\}\s*\}/
-  const hasOwnershipWhere = ownershipWherePattern.test(fnBody)
+  const helperOwnershipPattern = /where:\s*\{\s*id:\s*inspectionId,\s*workOrderOperation:\s*\{\s*workOrder:\s*\{\s*tenantId\s*\}\s*\}\s*\}/
+  const helperFindIdx = helperBody.indexOf("qualityInspection.findFirst(")
+  const helperThrowIdx = helperBody.indexOf('throw new Error("검사 기록을 찾을 수 없습니다.")')
+  const helperHistoryThrowIdx = helperBody.indexOf('throw new Error("연결된 품질 이력이 있어')
 
-  // C16: 정상 케이스 — tenant 소속 확인(getTenantId + {id, workOrderOperation.workOrder.tenantId}
-  // 조회)이 실제 삭제들보다 먼저 실행되고, 통과하면 그 뒤로 삭제가 이어지는 구조인지 확인.
+  // C16: tenant 는 로그인 사용자에서 얻고, 소속 확인(guard)이 모든 삭제보다 먼저 같은 트랜잭션에서 실행된다.
   assertTrue(
-    idxGetTenantId >= 0 &&
-      idxOwnershipCheck >= 0 &&
-      hasOwnershipWhere &&
-      idxCauseAnalysis >= 0 &&
-      idxOwnershipCheck < idxCauseAnalysis,
-    "C16. tenant 소속 확인(getTenantId + {id, workOrderOperation.workOrder.tenantId} 조회)이 삭제들보다 먼저 실행되고, 통과 시 실제 삭제로 이어짐"
+    idxActorTenant >= 0 && idxGuard > idxActorTenant && idxMeasurement > idxGuard && idxDefectRecord > idxGuard && idxInspectionDelete > idxGuard &&
+      helperOwnershipPattern.test(helperBody) && helperFindIdx >= 0,
+    "C16. tenant 소속 확인(assertInspectionHistoryMutable: {id, workOrderOperation.workOrder.tenantId} 조회)이 모든 삭제보다 먼저 같은 트랜잭션에서 실행됨"
   )
 
-  // C17: cross-tenant 차단 — 소유권 조회 결과가 없으면(다른 tenant의 id) 어떤 delete보다도 먼저 throw한다.
+  // C17: 다른 tenant 의 id 이면 조회 결과가 없어 어떤 delete 보다도 먼저 "검사 기록을 찾을 수 없습니다." 로 throw 한다.
   assertTrue(
-    idxThrow >= 0 &&
-      idxThrow > idxOwnershipCheck &&
-      idxThrow < idxCauseAnalysis &&
-      idxThrow < idxMeasurement &&
-      idxThrow < idxDefectRecord &&
-      idxThrow < idxInspectionDelete,
-    'C17. 소유권 조회 실패 시 "검사 기록을 찾을 수 없습니다." throw가 모든 delete보다 먼저 실행되어(같은 트랜잭션 내) 다른 tenant의 삭제를 원천 차단'
+    helperFindIdx >= 0 && helperThrowIdx > helperFindIdx && idxGuard >= 0 && idxGuard < idxMeasurement && idxGuard < idxDefectRecord && idxGuard < idxInspectionDelete,
+    'C17. 소유권 조회 실패 시 "검사 기록을 찾을 수 없습니다." throw 가 모든 delete 보다 먼저 실행되어 다른 tenant 의 삭제를 원천 차단'
   )
 
-  // C15: defectCauseAnalysis → (measurement/defectRecord) → qualityInspection 순으로 삭제(RESTRICT FK 위반 없이)
+  // C15: 원인분석·시정조치·재발방지가 연결된 불량 기록이 있으면 삭제를 시작하기 전에 거부하고(RESTRICT FK 위반·이력 손실 없음),
+  //      이력이 없을 때만 measurement → defectRecord → qualityInspection 순서로 지운다.
   assertTrue(
-    idxCauseAnalysis >= 0 && idxCauseAnalysis < idxDefectRecord && idxDefectRecord < idxInspectionDelete && idxMeasurement < idxInspectionDelete,
-    "C15. deleteQualityInspection이 defectCauseAnalysis → (measurement/defectRecord) → qualityInspection 순으로 삭제(RESTRICT FK 위반 없이)"
+    helperBody.includes("causeAnalysis") && helperBody.includes("correctiveActions") && helperBody.includes("recurrencePreventions") &&
+      helperHistoryThrowIdx > helperFindIdx && idxGuard < idxMeasurement && idxMeasurement < idxInspectionDelete && idxDefectRecord < idxInspectionDelete,
+    "C15. 불량 이력(원인분석/시정조치/재발방지)이 있으면 삭제 전에 거부하고, 이력이 없을 때만 measurement/defectRecord → qualityInspection 순으로 삭제"
   )
 }
 
