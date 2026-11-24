@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server"
 import OpenAI from "openai"
 import { isAIEnabled } from "@/lib/services/openai.service"
+import { getCurrentUser } from "@/lib/auth"
 
 const REPORT_SYSTEM_PROMPT = `당신은 MES(제조실행시스템) 데이터 분석 전문가입니다.
 AI 어시스턴트와 사용자 간의 대화 내역을 분석하여 전문적인 MES 운영 리포트를 작성합니다.
@@ -28,7 +29,15 @@ AI 어시스턴트와 사용자 간의 대화 내역을 분석하여 전문적�
 ## 4. 결론
 - 요약 및 권고사항`
 
+const MAX_REPORT_MESSAGES = 60
+const MAX_REPORT_TOTAL_CHARS = 80000
+
 export async function POST(req: NextRequest) {
+  // S-16: 비로그인 호출 차단. 인증 → AI 활성화 확인 순서.
+  const user = await getCurrentUser()
+  if (!user) {
+    return new Response("로그인이 필요합니다.", { status: 401 })
+  }
   if (!isAIEnabled()) {
     return new Response("AI 기능이 비활성화되어 있습니다.", { status: 503 })
   }
@@ -44,8 +53,13 @@ export async function POST(req: NextRequest) {
     return new Response("잘못된 요청입니다.", { status: 400 })
   }
 
-  if (messages.length < 2) {
+  if (!Array.isArray(messages) || messages.length < 2) {
     return new Response("대화 내역이 부족합니다.", { status: 400 })
+  }
+  // 외부 AI 비용 상한: 비정상적으로 큰 요청은 거부한다.
+  const totalChars = messages.reduce((sum, m) => sum + (typeof m?.content === "string" ? m.content.length : 0), 0)
+  if (messages.length > MAX_REPORT_MESSAGES || totalChars > MAX_REPORT_TOTAL_CHARS) {
+    return new Response("대화 내역이 너무 깁니다. 일부만 선택해 다시 시도해 주세요.", { status: 413 })
   }
 
   const conversationText = messages

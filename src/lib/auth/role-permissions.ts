@@ -217,16 +217,20 @@ export async function requireResourcePermission(
  * 즉 "화면에서 열 수 있는 사용자만 직접 호출도 가능"하게 하여, 화면은 막혀 있는데 서버 액션은
  * 직접 호출되는 우회(S-04)만 닫는다. 등록·수정·삭제 가드(requireResourcePermission)와는 다르다.
  */
+export function canReadResourceSnapshot(snapshot: PermissionSnapshot | null, resource: string): boolean {
+  if (!snapshot) return false
+  if (snapshot.allAllowed) return true
+  if (!snapshot.configured.has(permissionKey(resource, "READ"))) return true
+  return hasResourcePermission(snapshot, resource, "READ")
+}
+
 export async function requireResourceReadAccess(
   resource: string,
   user?: CurrentUser | null,
 ): Promise<CurrentUser> {
   const snapshot = await getCurrentPermissionSnapshot(user)
   if (!snapshot) throw new Error("UNAUTHORIZED")
-  if (!snapshot.allAllowed && !snapshot.configured.has(permissionKey(resource, "READ"))) {
-    return snapshot.user
-  }
-  if (!hasResourcePermission(snapshot, resource, "READ")) {
+  if (!canReadResourceSnapshot(snapshot, resource)) {
     throw new Error(ROLE_PERMISSION_DENIED_MESSAGE)
   }
   return snapshot.user

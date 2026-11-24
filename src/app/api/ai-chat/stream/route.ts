@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server"
 import OpenAI from "openai"
 import { isAIEnabled } from "@/lib/services/openai.service"
-import { getTenantId } from "@/lib/auth"
+import { getCurrentUser } from "@/lib/auth"
+import { canReadResourceSnapshot, getCurrentPermissionSnapshot } from "@/lib/auth/role-permissions"
 import {
   getProductionSummary,
   getInventorySummary,
@@ -30,40 +31,43 @@ const MES_SYSTEM_PROMPT = `당신은 NMES(클라우드 제조실행시스템)의
    거절 시: "저는 NMES 전용 AI입니다. 제조/생산 관련 질문을 해주세요."
 8. DB 데이터가 비어 있거나 조회 실패 시: "현재 해당 데이터를 조회할 수 없습니다. 시스템 관리자에게 문의하거나 직접 화면에서 확인해 주세요."라고 안내합니다.`
 
-async function buildMesContext(tenantId: string, question: string): Promise<string> {
+type ReadCheck = (resource: string) => boolean
+
+// 각 요약은 해당 업무 화면의 READ 권한(페이지 규칙과 동일)이 있는 사용자에게만 제공한다.
+async function buildMesContext(tenantId: string, question: string, canRead: ReadCheck): Promise<string> {
   const q = question.toLowerCase()
   let dataContext = ""
   const fetches: Promise<void>[] = []
 
-  if (q.includes("생산") || q.includes("작업") || q.includes("실적") || q.includes("양품") || q.includes("진행")) {
+  if (canRead("WORK_ORDER") && (q.includes("생산") || q.includes("작업") || q.includes("실적") || q.includes("양품") || q.includes("진행"))) {
     fetches.push(
       getProductionSummary(tenantId).then(
         (data) => { dataContext += `\n[생산현황 데이터]\n${JSON.stringify(data, null, 2)}\n` }
       )
     )
   }
-  if (q.includes("재고") || q.includes("자재") || q.includes("부족") || q.includes("창고") || q.includes("입고")) {
+  if (canRead("INVENTORY") && (q.includes("재고") || q.includes("자재") || q.includes("부족") || q.includes("창고") || q.includes("입고"))) {
     fetches.push(
       getInventorySummary(tenantId).then(
         (data) => { dataContext += `\n[재고현황 데이터]\n${JSON.stringify(data, null, 2)}\n` }
       )
     )
   }
-  if (q.includes("수주") || q.includes("납기") || q.includes("고객") || q.includes("출하") || q.includes("견적")) {
+  if (canRead("SALES_ORDER") && (q.includes("수주") || q.includes("납기") || q.includes("고객") || q.includes("출하") || q.includes("견적"))) {
     fetches.push(
       getSalesOrderSummary(tenantId).then(
         (data) => { dataContext += `\n[수주현황 데이터]\n${JSON.stringify(data, null, 2)}\n` }
       )
     )
   }
-  if (q.includes("설비") || q.includes("가동") || q.includes("비가동") || q.includes("알람") || q.includes("고장")) {
+  if (canRead("EQUIPMENT") && (q.includes("설비") || q.includes("가동") || q.includes("비가동") || q.includes("알람") || q.includes("고장"))) {
     fetches.push(
       getEquipmentSummary(tenantId).then(
         (data) => { dataContext += `\n[설비현황 데이터]\n${JSON.stringify(data, null, 2)}\n` }
       )
     )
   }
-  if (q.includes("품질") || q.includes("검사") || q.includes("불량") || q.includes("합격")) {
+  if (canRead("QUALITY_INSPECTION") && (q.includes("품질") || q.includes("검사") || q.includes("불량") || q.includes("합격"))) {
     fetches.push(
       getQualitySummary(tenantId).then(
         (data) => { dataContext += `\n[품질현황 데이터]\n${JSON.stringify(data, null, 2)}\n` }
@@ -83,11 +87,18 @@ async function buildMesContext(tenantId: string, question: string): Promise<stri
 }
 
 export async function POST(req: NextRequest) {
+  // S-16: 비로그인 호출 차단(AI 비용·운영 요약 데이터 보호). 인증 → AI 활성화 확인 순서.
+  const user = await getCurrentUser()
+  if (!user) {
+    return new Response("로그인이 필요합니다.", { status: 401 })
+  }
   if (!isAIEnabled()) {
     return new Response("AI 기능이 비활성화되어 있습니다.", { status: 503 })
   }
 
-  const tenantId = await getTenantId()
+  const tenantId = user.tenantId
+  const snapshot = await getCurrentPermissionSnapshot(user)
+  const canRead: ReadCheck = (resource) => canReadResourceSnapshot(snapshot, resource)
 
   let message: string
   let context: string | undefined
@@ -108,7 +119,7 @@ export async function POST(req: NextRequest) {
 
   let dataContext = ""
   try {
-    dataContext = await buildMesContext(tenantId, message)
+    dataContext = await buildMesContext(tenantId, message, canRead)
   } catch {
     dataContext = "\n[데이터 조회 실패 — 일반적인 안내로 응답해주세요]\n"
   }
