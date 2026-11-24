@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
-import { isDeveloperUser } from '@/lib/developer';
+import { isDeveloperUser, canManageNumberingRules } from '@/lib/developer';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
 import { MES_NAV } from '@/lib/nav-config';
@@ -71,6 +71,7 @@ export default async function AppLayout({
     return items.reduce<NavItem[]>((acc, item) => {
       // 개발자 전용 메뉴: loginId='test' 계정에만 표시
       if (item.developerOnly && !isDev) return acc
+      if (item.numberingRuleManagerOnly && !canManageNumberingRules(user)) return acc
       if (item.minRole && ROLE_HIERARCHY[userRole] < ROLE_HIERARCHY[item.minRole]) {
         return acc
       }

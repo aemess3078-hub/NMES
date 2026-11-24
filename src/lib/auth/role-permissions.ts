@@ -46,7 +46,7 @@ const MENU_CODE_RESOURCE_MAP: Record<string, string> = {
   "inventory-transactions": "INVENTORY_TXN",
   "wip-inventory": "INVENTORY",
   lot: "LOT",
-  "lot-rules": "LOT",
+  // "lot-rules" 는 RolePermission 이 아니라 canManageNumberingRules(Developer/OWNER/ADMIN)로 통제한다 (H-07)
   traceability: "LOT",
   "lot-history": "LOT",
   "manufacturing-traceability": "LOT",

@@ -44,3 +44,16 @@ export function canViewUserListOnly(
   if (canAccessFullUserManagement(user)) return false
   return (['ADMIN', 'MANAGER', 'OPERATOR', 'VIEWER'] as UserRole[]).includes(user.role)
 }
+
+/**
+ * LOT 번호·제조번호(번호 규칙) 관리 가능 여부 (H-07 확정).
+ * 허용: 개발자 계정(loginId 'test'), OWNER, ADMIN.  금지: MANAGER, OPERATOR, VIEWER.
+ * 메뉴 노출·페이지 접근·서버 액션(조회/저장)이 모두 이 함수 하나를 쓴다. RolePermission(LOT UPDATE 등)과 무관하다.
+ * (번호 "발급" 호출 generateNumber 는 규칙 관리가 아니라 LOT 등록 업무이므로 LOT CREATE 권한을 따른다.)
+ */
+export function canManageNumberingRules(
+  user: { loginId: string; role: UserRole | string } | null | undefined,
+): boolean {
+  if (!user) return false
+  return user.loginId === DEVELOPER_LOGIN_ID || user.role === 'OWNER' || user.role === 'ADMIN'
+}

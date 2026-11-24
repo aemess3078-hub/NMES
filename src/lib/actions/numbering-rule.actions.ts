@@ -5,10 +5,33 @@ import { revalidatePath } from "next/cache"
 import type { Token, ContextKey } from "@/lib/types/numbering-rule"
 import { isMissingDbObjectError } from "@/lib/db/prisma-error"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { getCurrentUser, type CurrentUser } from "@/lib/auth"
+import { canManageNumberingRules } from "@/lib/developer"
+import { recordAuditLog } from "@/lib/audit-log"
+import { ROLE_PERMISSION_DENIED_MESSAGE } from "@/lib/auth/role-permissions"
+import { actionError, type ActionResult } from "@/lib/errors/action-result"
+import {
+  computePeriodKey,
+  isNumberingRuleType,
+  renderNumber,
+  validateNumberingRuleTokens,
+} from "@/lib/numbering-rule-core"
+import { kstDateParts } from "@/lib/business-numbering"
+
+// 번호 규칙 "관리"(조회·저장·빌더 공통코드 조회)는 Developer/OWNER/ADMIN 만 (H-07).
+// 번호 유형(LOT, SERIAL=제조번호)은 모두 같은 정책이며, 새 유형이 추가되면 isNumberingRuleType 검증에서 막힌다.
+async function requireNumberingRuleManager(): Promise<CurrentUser> {
+  const user = await getCurrentUser()
+  if (!user) throw new Error("UNAUTHORIZED")
+  if (!canManageNumberingRules(user)) throw new Error(ROLE_PERMISSION_DENIED_MESSAGE)
+  return user
+}
 
 // ─── 규칙 조회 ────────────────────────────────────────────────────────────────
 
-export async function getNumberingRules(tenantId: string) {
+export async function getNumberingRules(_tenantId: string) {
+  const user = await requireNumberingRuleManager()
+  const tenantId = user.tenantId
   let rules: any[]
   try {
     rules = await prisma.numberingRule.findMany({
@@ -27,22 +50,49 @@ export async function getNumberingRules(tenantId: string) {
 // ─── 규칙 저장 (upsert) ───────────────────────────────────────────────────────
 
 export async function upsertNumberingRule(
-  tenantId: string,
+  _tenantId: string,
   type: "LOT" | "SERIAL",
   tokens: Token[]
-) {
-  await requireResourcePermission("LOT", "UPDATE")
-  await prisma.numberingRule.upsert({
-    where: { tenantId_type: { tenantId, type } },
-    update: { tokens: tokens as any },
-    create: { tenantId, type, tokens: tokens as any },
-  })
+): Promise<ActionResult> {
+  const user = await requireNumberingRuleManager()
+  const tenantId = user.tenantId
+
+  if (!isNumberingRuleType(type)) return { success: false, error: "올바르지 않은 번호 규칙 유형입니다." }
+  const validation = validateNumberingRuleTokens(tokens)
+  if (!validation.ok) return { success: false, error: validation.errors.join(" ") }
+
+  try {
+    // 규칙 저장과 감사로그는 한 트랜잭션. 기존 발급 번호·시퀀스는 변경하지 않는다(규칙 행만 갱신).
+    await prisma.$transaction(async (tx) => {
+      const before = await tx.numberingRule.findUnique({ where: { tenantId_type: { tenantId, type } } })
+      const saved = await tx.numberingRule.upsert({
+        where: { tenantId_type: { tenantId, type } },
+        update: { tokens: tokens as any },
+        create: { tenantId, type, tokens: tokens as any },
+      })
+      await recordAuditLog(tx, {
+        tenantId,
+        actor: user,
+        entityType: "NumberingRule",
+        entityId: saved.id,
+        action: before ? "UPDATE" : "CREATE",
+        beforeData: before ? { type: before.type, isActive: before.isActive, tokens: before.tokens } : undefined,
+        afterData: { type: saved.type, isActive: saved.isActive, tokens: saved.tokens },
+        menuName: "번호 규칙",
+      })
+    })
+  } catch (error) {
+    return actionError(error, "번호 규칙을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", "upsertNumberingRule")
+  }
   revalidatePath("/app/mes/lot-rules")
+  return { success: true, data: undefined }
 }
 
 // ─── 빌더용 공통코드 그룹 목록 ───────────────────────────────────────────────
 
-export async function getCodeGroupsForBuilder(tenantId: string) {
+export async function getCodeGroupsForBuilder(_tenantId: string) {
+  const user = await requireNumberingRuleManager()
+  const tenantId = user.tenantId
   return prisma.codeGroup.findMany({
     where: { tenantId, isActive: true },
     select: { groupCode: true, groupName: true },
@@ -115,33 +165,6 @@ export async function getContextCodeOptions(
   return result
 }
 
-// ─── 날짜 토큰 해석 ───────────────────────────────────────────────────────────
-
-function resolveDateToken(format: string, date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  const startOfYear = new Date(year, 0, 1)
-  const julianDay = Math.floor((date.getTime() - startOfYear.getTime()) / 86400000) + 1
-  const weekNum = Math.ceil((julianDay + startOfYear.getDay()) / 7)
-  switch (format) {
-    case "YYYY":
-      return String(year)
-    case "YY":
-      return String(year).slice(2)
-    case "MM":
-      return month
-    case "DD":
-      return day
-    case "JULIAN":
-      return String(julianDay).padStart(3, "0")
-    case "WEEK":
-      return `W${String(weekNum).padStart(2, "0")}`
-    default:
-      return ""
-  }
-}
-
 // ─── 번호 생성 ────────────────────────────────────────────────────────────────
 
 export async function generateNumber(
@@ -164,10 +187,10 @@ export async function generateNumber(
   }
 
   if (!rule || !rule.isActive) {
-    // 규칙 없을 때 기본 생성
+    // 규칙 없을 때 기본 생성 (기존 방식 유지, 날짜만 KST 기준)
     const today = new Date()
     const prefix = type === "LOT" ? "LOT" : "SN"
-    const date = today.toISOString().slice(0, 10).replace(/-/g, "")
+    const date = kstDateParts(today).yyyymmdd
     const count = await prisma.lot.count({
       where: { tenantId, lotNo: { startsWith: `${prefix}-${date}` } },
     })
@@ -176,25 +199,8 @@ export async function generateNumber(
 
   const tokens = rule.tokens as Token[]
   const today = new Date()
-
-  const hasDay = tokens.some(
-    (t) => t.type === "DATE" && (t.format === "DD" || t.format === "JULIAN")
-  )
-  const hasMonth = tokens.some((t) => t.type === "DATE" && t.format === "MM")
-  const hasYear = tokens.some(
-    (t) => t.type === "DATE" && (t.format === "YYYY" || t.format === "YY")
-  )
-
-  let periodKey: string
-  if (hasDay) {
-    periodKey = today.toISOString().slice(0, 10).replace(/-/g, "")
-  } else if (hasMonth) {
-    periodKey = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}`
-  } else if (hasYear) {
-    periodKey = String(today.getFullYear())
-  } else {
-    periodKey = "ALL"
-  }
+  // 기간 키·날짜 토큰은 KST(Asia/Seoul) 기준 — 서버가 UTC 여도 한국 날짜와 어긋나지 않는다 (B-22 1단계)
+  const periodKey = computePeriodKey(tokens, today)
 
   const seqRecord = await prisma.$transaction(async (tx) => {
     return tx.numberingSequence.upsert({
@@ -204,28 +210,5 @@ export async function generateNumber(
     })
   })
 
-  const parts: string[] = []
-  for (const token of tokens) {
-    switch (token.type) {
-      case "DATE":
-        parts.push(resolveDateToken(token.format, today))
-        break
-      case "FIXED":
-        parts.push(token.value)
-        break
-      case "SEPARATOR":
-        parts.push(token.value)
-        break
-      case "CONTEXT": {
-        const val = context?.[token.key]
-        parts.push(val ?? token.fallback ?? "")
-        break
-      }
-      case "SEQ":
-        parts.push(String(seqRecord.current).padStart(token.digits, "0"))
-        break
-    }
-  }
-
-  return parts.join("")
+  return renderNumber(tokens, seqRecord.current, context ?? {}, today)
 }

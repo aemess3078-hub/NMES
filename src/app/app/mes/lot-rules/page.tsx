@@ -3,13 +3,14 @@ import { getNumberingRules, getCodeGroupsForBuilder } from "@/lib/actions/number
 import { NumberingRuleBuilder } from "./numbering-rule-builder"
 import type { Token } from "@/lib/types/numbering-rule"
 import { getCurrentUser, getTenantId } from "@/lib/auth"
-import { isDeveloperUser } from "@/lib/developer"
+import { canManageNumberingRules } from "@/lib/developer"
 
 export const dynamic = "force-dynamic"
 
 export default async function NumberingRulesPage() {
   const user = await getCurrentUser()
-  if (!isDeveloperUser(user)) notFound()
+  // 번호 규칙 관리: Developer/OWNER/ADMIN (H-07). 메뉴·페이지·서버 액션이 같은 기준을 쓴다.
+  if (!canManageNumberingRules(user)) notFound()
   const tenantId = await getTenantId()
 
   const [rules, codeGroups] = await Promise.all([

@@ -311,7 +311,6 @@ export const MES_NAV: NavItem[] = [
         developerOnly: true,
         children: [
           { id: 'nav-features', parentId: 'nav-sysadmin', label: '기능 관리', icon: 'Puzzle', href: '/app/mes/features', displayOrder: 2, children: [] },
-          { id: 'nav-lot-rules', parentId: 'nav-sysadmin', label: '번호 규칙', icon: 'Fingerprint', href: '/app/mes/lot-rules', displayOrder: 3, children: [] },
         ],
       },
       {
@@ -323,6 +322,8 @@ export const MES_NAV: NavItem[] = [
         children: [
           { id: 'nav-lot', parentId: 'nav-traceability-section', label: 'LOT/Serial 관리', icon: 'Tag', href: '/app/mes/lot', displayOrder: 1, children: [] },
           { id: 'nav-manufacturing-traceability', parentId: 'nav-traceability-section', label: '제조번호 추적성', icon: 'Fingerprint', href: '/app/mes/manufacturing-traceability', displayOrder: 3, children: [] },
+          // 번호 규칙 관리: Developer/OWNER/ADMIN (H-07). 개발자 전용 부모 밖으로 옮기고 numberingRuleManagerOnly 로 통제한다.
+          { id: 'nav-lot-rules', parentId: 'nav-traceability-section', label: '번호 규칙', icon: 'Fingerprint', href: '/app/mes/lot-rules', displayOrder: 4, numberingRuleManagerOnly: true, children: [] },
           // { id: 'nav-costing', parentId: 'nav-traceability-section', label: '원가분석', icon: 'Calculator', href: '/app/mes/costing', displayOrder: 4, children: [] },
         ],
       },

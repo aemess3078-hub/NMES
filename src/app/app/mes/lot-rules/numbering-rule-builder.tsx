@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { upsertNumberingRule } from "@/lib/actions/numbering-rule.actions"
 import type { Token, DateFormat, ContextKey } from "@/lib/types/numbering-rule"
 import { CONTEXT_KEY_LABELS, DATE_FORMAT_LABELS } from "@/lib/types/numbering-rule"
+import { renderNumber, validateNumberingRuleTokens } from "@/lib/numbering-rule-core"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -27,36 +28,8 @@ interface NumberingRuleBuilderProps {
 
 function buildPreview(tokens: Token[]): string {
   if (tokens.length === 0) return "(규칙 없음)"
-  const today = new Date()
-  const year = today.getFullYear()
-  const month = String(today.getMonth() + 1).padStart(2, "0")
-  const day = String(today.getDate()).padStart(2, "0")
-  const startOfYear = new Date(year, 0, 1)
-  const julianDay = Math.floor((today.getTime() - startOfYear.getTime()) / 86400000) + 1
-  const weekNum = Math.ceil((julianDay + startOfYear.getDay()) / 7)
-
-  const parts = tokens.map((token) => {
-    switch (token.type) {
-      case "DATE": {
-        switch (token.format) {
-          case "YYYY": return String(year)
-          case "YY": return String(year).slice(2)
-          case "MM": return month
-          case "DD": return day
-          case "JULIAN": return String(julianDay).padStart(3, "0")
-          case "WEEK": return `W${String(weekNum).padStart(2, "0")}`
-          default: return ""
-        }
-      }
-      case "FIXED": return token.value || "?"
-      case "SEPARATOR": return token.value
-      case "CONTEXT":
-        return token.fallback ? token.fallback : `{${token.key}}`
-      case "SEQ":
-        return "1".padStart(token.digits, "0")
-    }
-  })
-  return parts.join("")
+  // 서버 채번과 같은 코드(KST 날짜, 같은 조립 규칙)를 사용한다.
+  return renderNumber(tokens, 1, {}, new Date(), { preview: true })
 }
 
 // ─── 토큰 카드 색상 ───────────────────────────────────────────────────────────
@@ -184,6 +157,7 @@ export function NumberingRuleBuilder({
   const [fixedInput, setFixedInput] = useState("")
   const [isSaving, setIsSaving] = useState(false)
   const [savedOk, setSavedOk] = useState(false)
+  const [saveError, setSaveError] = useState("")
 
   const addToken = useCallback((token: Token) => {
     setTokens((prev) => [...prev, token])
@@ -227,13 +201,20 @@ export function NumberingRuleBuilder({
   }, [])
 
   const handleSave = async () => {
-    setIsSaving(true)
     setSavedOk(false)
+    setSaveError("")
+    const validation = validateNumberingRuleTokens(tokens)
+    if (!validation.ok) {
+      setSaveError(validation.errors.join(" "))
+      return
+    }
+    setIsSaving(true)
     try {
-      await upsertNumberingRule(tenantId, type, tokens)
-      setSavedOk(true)
+      const result = await upsertNumberingRule(tenantId, type, tokens)
+      if (result.success) setSavedOk(true)
+      else setSaveError(result.error)
     } catch {
-      alert("저장에 실패했습니다.")
+      setSaveError("저장하지 못했습니다. 권한이 없거나 로그인이 만료되었을 수 있습니다. 새로고침 후 다시 시도해 주세요.")
     } finally {
       setIsSaving(false)
     }
@@ -407,7 +388,10 @@ export function NumberingRuleBuilder({
           {isSaving ? "저장 중..." : "저장"}
         </Button>
         {savedOk && (
-          <span className="text-[13px] text-emerald-600 font-medium">저장되었습니다.</span>
+          <span className="text-[13px] text-emerald-600 font-medium">저장되었습니다. 새로 발급되는 번호부터 적용됩니다.</span>
+        )}
+        {saveError && (
+          <span className="text-[13px] text-red-600 font-medium">{saveError}</span>
         )}
       </div>
     </div>

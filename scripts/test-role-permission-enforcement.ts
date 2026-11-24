@@ -105,7 +105,6 @@ const expectedMutationGuards: Array<[string, string, string, string]> = [
   ["src/lib/actions/purchase-order.actions.ts", "updatePurchaseOrder", "PURCHASE_ORDER", "UPDATE"],
   ["src/lib/actions/purchase-order.actions.ts", "deletePurchaseOrder", "PURCHASE_ORDER", "DELETE"],
   ["src/lib/actions/receiving.actions.ts", "createReceivingInspection", "PURCHASE_ORDER", "CREATE"],
-  ["src/lib/actions/inventory.actions.ts", "createTransaction", "INVENTORY_TXN", "CREATE"],
   ["src/lib/actions/inventory.actions.ts", "adjustInventoryStock", "INVENTORY", "UPDATE"],
   ["src/lib/actions/finished-goods.actions.ts", "createFinishedGoodsReceiptAction", "WORK_RESULT", "CREATE"],
   ["src/lib/actions/process-progress.actions.ts", "updateOperationStatusAction", "WORK_RESULT", "UPDATE"],
@@ -113,7 +112,6 @@ const expectedMutationGuards: Array<[string, string, string, string]> = [
   ["src/lib/actions/lot.actions.ts", "updateLotStatus", "LOT", "UPDATE"],
   ["src/lib/actions/lot-reservation.actions.ts", "reserveReceivingLotNumber", "PURCHASE_ORDER", "CREATE"],
   ["src/lib/actions/lot-reservation.actions.ts", "markLotReservationPrinted", "PURCHASE_ORDER", "CREATE"],
-  ["src/lib/actions/numbering-rule.actions.ts", "upsertNumberingRule", "LOT", "UPDATE"],
   ["src/lib/actions/outsourcing.actions.ts", "createOutsourcingOrder", "PURCHASE_ORDER", "CREATE"],
   ["src/lib/actions/outsourcing.actions.ts", "issueWipUnitToOutsourcing", "PURCHASE_ORDER", "UPDATE"],
   ["src/lib/actions/outsourcing.actions.ts", "receiveWipUnitFromOutsourcing", "PURCHASE_ORDER", "UPDATE"],
@@ -146,6 +144,26 @@ const expectedMutationGuards: Array<[string, string, string, string]> = [
 for (const [filePath, functionName, resource, action] of expectedMutationGuards) {
   ok(hasGuard(filePath, functionName, resource, action), `${resource} ${action} server guard protects ${functionName}`)
 }
+
+// 재고 원장 직접 입력(createTransaction)은 f27(3af12ca)에서 의도적으로 제거되었다. 권한 가드 대상이 아니라
+// "다시 노출되지 않는 것"이 불변 조건이므로 단언을 제거하지 않고 반대 방향(미노출)으로 고정한다.
+const inventoryActionsSource = read("src/lib/actions/inventory.actions.ts")
+ok(!/export\s+(async\s+)?function\s+createTransaction/.test(inventoryActionsSource), "manual inventory ledger creation (createTransaction) stays removed from the server action surface")
+ok(hasGuard("src/lib/actions/inventory.actions.ts", "adjustInventoryStock", "INVENTORY", "UPDATE"), "stock adjustment is the only inventory write path and requires INVENTORY UPDATE")
+
+// H-07: 번호 규칙 관리는 RolePermission(LOT UPDATE)이 아니라 canManageNumberingRules(Developer/OWNER/ADMIN) 하나로 통제한다.
+const numberingActionsSource = read("src/lib/actions/numbering-rule.actions.ts")
+const developerSource = read("src/lib/developer.ts")
+const navConfigSource = read("src/lib/nav-config.ts")
+const lotRulesPage = read("src/app/app/mes/lot-rules/page.tsx")
+for (const fn of ["getNumberingRules", "upsertNumberingRule", "getCodeGroupsForBuilder"]) {
+  ok(functionBody(numberingActionsSource, "src/lib/actions/numbering-rule.actions.ts", fn).includes("requireNumberingRuleManager()"), `numbering rule management action ${fn} requires the rule manager guard`)
+}
+ok(/function canManageNumberingRules[\s\S]*loginId === DEVELOPER_LOGIN_ID \|\| user\.role === 'OWNER' \|\| user\.role === 'ADMIN'/.test(developerSource), "canManageNumberingRules allows Developer, OWNER and ADMIN only")
+ok(/function requireNumberingRuleManager[\s\S]*canManageNumberingRules\(user\)/.test(numberingActionsSource), "server guard uses the shared canManageNumberingRules helper")
+ok(lotRulesPage.includes("canManageNumberingRules(user)") && layout.includes("canManageNumberingRules(user)") && navConfigSource.includes("numberingRuleManagerOnly: true"), "menu, page and server actions share one numbering rule policy")
+ok(!/"lot-rules":\s*"LOT"/.test(rolePermissions), "lot-rules is no longer mapped to the LOT RolePermission (policy is not role-matrix dependent)")
+ok(functionBody(numberingActionsSource, "src/lib/actions/numbering-rule.actions.ts", "generateNumber").includes('requireResourcePermission("LOT", "CREATE")'), "number issuing (generateNumber) stays on LOT CREATE for field LOT registration")
 
 ok(/rolePermission\.findFirst\(\{\s*where:\s*\{\s*id,\s*tenantId:\s*actor\.tenantId\s*\}/.test(permissionActions), "single permission update is scoped to actor tenant")
 ok(/rolePermission\.findMany\(\{[\s\S]*where:\s*\{\s*id:\s*\{\s*in:\s*ids\s*\},\s*tenantId:\s*actor\.tenantId\s*\}/.test(permissionActions), "bulk permission update verifies all target rows are in actor tenant")
