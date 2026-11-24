@@ -1,10 +1,10 @@
 "use client"
 
-import { useState, useCallback } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { ChevronLeft, ChevronRight, X, Plus, Save } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { upsertNumberingRule } from "@/lib/actions/numbering-rule.actions"
+import { previewNextNumber, upsertNumberingRule } from "@/lib/actions/numbering-rule.actions"
 import type { Token, DateFormat, ContextKey } from "@/lib/types/numbering-rule"
 import { CONTEXT_KEY_LABELS, DATE_FORMAT_LABELS } from "@/lib/types/numbering-rule"
 import { renderNumber, validateNumberingRuleTokens } from "@/lib/numbering-rule-core"
@@ -158,6 +158,13 @@ export function NumberingRuleBuilder({
   const [isSaving, setIsSaving] = useState(false)
   const [savedOk, setSavedOk] = useState(false)
   const [saveError, setSaveError] = useState("")
+  const [nextNumber, setNextNumber] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    previewNextNumber(tenantId, type).then((value) => { if (!cancelled) setNextNumber(value) }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [tenantId, type])
 
   const addToken = useCallback((token: Token) => {
     setTokens((prev) => [...prev, token])
@@ -211,7 +218,10 @@ export function NumberingRuleBuilder({
     setIsSaving(true)
     try {
       const result = await upsertNumberingRule(tenantId, type, tokens)
-      if (result.success) setSavedOk(true)
+      if (result.success) {
+        setSavedOk(true)
+        previewNextNumber(tenantId, type).then(setNextNumber).catch(() => undefined)
+      }
       else setSaveError(result.error)
     } catch {
       setSaveError("저장하지 못했습니다. 권한이 없거나 로그인이 만료되었을 수 있습니다. 새로고침 후 다시 시도해 주세요.")
@@ -374,6 +384,12 @@ export function NumberingRuleBuilder({
       <div className="flex items-center gap-3 px-4 py-3 bg-muted/30 rounded-lg border">
         <span className="text-[13px] text-muted-foreground shrink-0">미리보기</span>
         <span className="text-[15px] font-mono font-medium text-foreground">{preview}</span>
+      </div>
+
+      {/* 다음 발급 번호: 실제 발급과 같은 기준(이미 발급·예약된 번호 제외)으로 계산한 값 */}
+      <div className="flex items-center gap-3 px-4 py-3 rounded-lg border" data-testid={`next-number-${type}`}>
+        <span className="text-[13px] text-muted-foreground shrink-0">다음 발급 번호</span>
+        <span className="text-[15px] font-mono font-medium text-foreground">{nextNumber ?? "저장된 규칙 없음 (기존 자동채번 사용)"}</span>
       </div>
 
       {/* 저장 버튼 */}

@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client"
 import { generateCnsMaterialReceiptLotNo } from "./lot-number-generator"
+import { buildRuleContext, computeNextRuleNumber, hasItemLevelNumbering } from "./rule-allocation"
 import { escapeCnsNumberingRegExp } from "./lot-number-generator"
 import type { CnsItemRuleContext } from "./lot-rule-resolver"
 
@@ -9,6 +10,7 @@ export const LOT_RESERVATION_TTL_MS = 10 * 60 * 1000
 
 type ReservationLookupClient = {
   lotNumberReservation: Pick<PrismaClient["lotNumberReservation"], "findMany">
+  numberingRule: Pick<PrismaClient["numberingRule"], "findUnique">
   $queryRaw<T = unknown>(query: Prisma.Sql): Promise<T>
 }
 
@@ -33,7 +35,22 @@ export async function computeNextMaterialReceiptLotNo(
   context: CnsItemRuleContext,
   date: Date,
   sequenceOffset = 0,
+  /** 트랜잭션 클라이언트로 호출할 때만 true — 번호 키 advisory lock 으로 동시 채번을 직렬화한다 */
+  lockInTransaction = false,
 ): Promise<string> {
+  // 품목 단위 번호 설정이 없고 활성 LOT 번호 규칙이 있으면 규칙으로 발급한다(Lot + 예약 원장 기준 순번).
+  if (!hasItemLevelNumbering(context)) {
+    const ruleNo = await computeNextRuleNumber(db as never, {
+      tenantId,
+      type: "LOT",
+      ledger: "LOT",
+      context: buildRuleContext({ itemCode: context.itemCode, itemType: typeof context.itemType === "string" ? context.itemType : undefined }),
+      date,
+      offset: sequenceOffset,
+      lock: lockInTransaction,
+    })
+    if (ruleNo) return ruleNo
+  }
   const combinedLookup = {
     lot: {
       findMaxSequence: async (args: { tenantId: string; stem: string; numericSuffixDigits?: number }) => {

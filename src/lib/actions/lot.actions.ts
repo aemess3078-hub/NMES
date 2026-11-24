@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db/prisma"
-import { generateCnsMaterialReceiptLotNo } from "@/lib/lot-numbering/lot-number-generator"
+import { generateMaterialReceiptLotNoRuleAware } from "@/lib/lot-numbering/rule-aware"
 import { revalidatePath } from "next/cache"
 import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
@@ -147,7 +147,7 @@ export async function generateLotNo(itemId: string, tenantId: string): Promise<s
       category: { select: { code: true } },
     },
   })
-  return generateCnsMaterialReceiptLotNo(prisma, tenantId, {
+  return generateMaterialReceiptLotNoRuleAware(prisma, tenantId, {
     itemCode: item?.code,
     itemGroupCode: item?.itemGroup?.code,
     itemCategoryCode: item?.category?.code,

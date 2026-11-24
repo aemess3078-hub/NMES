@@ -2,7 +2,7 @@
 
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
-import { generateCnsMaterialReceiptLotNo } from "@/lib/lot-numbering/lot-number-generator"
+import { generateMaterialReceiptLotNoRuleAware } from "@/lib/lot-numbering/rule-aware"
 import { computeNextMaterialReceiptLotNo } from "@/lib/lot-numbering/lot-reservation"
 import type { CnsItemRuleContext } from "@/lib/lot-numbering/lot-rule-resolver"
 import { Prisma, ReceivingInspectionResult } from "@prisma/client"
@@ -61,7 +61,7 @@ export async function generateReceivingLotNo(
   itemContext: CnsItemRuleContext = {},
   sequenceOffset = 0,
 ): Promise<string> {
-  return generateCnsMaterialReceiptLotNo(prisma, tenantId, itemContext, new Date(), sequenceOffset)
+  return generateMaterialReceiptLotNoRuleAware(prisma, tenantId, itemContext, new Date(), sequenceOffset)
 }
 
 const AUTO_LOT_COLLISION = "AUTO_LOT_COLLISION"
@@ -348,7 +348,7 @@ async function createReceivingInspectionInternal(
         // 4-0-C. AUTO: 번호 계산과 "예약 원장에 CONSUMED로 즉시 클레임"을 같은 트랜잭션에서 원자적으로 수행.
         //        claim insert가 unique 충돌(P2002)나면 트랜잭션 전체가 롤백되고 바깥 루프가 다음 attempt로 재시도한다.
         if (lotResolutionMode === "AUTO") {
-          resolvedLotNo = await computeNextMaterialReceiptLotNo(tx, tenantId, itemRuleContext, new Date(), attempt)
+          resolvedLotNo = await computeNextMaterialReceiptLotNo(tx, tenantId, itemRuleContext, new Date(), attempt, true)
           const claimed = await tx.lotNumberReservation.create({
             data: {
               tenantId,

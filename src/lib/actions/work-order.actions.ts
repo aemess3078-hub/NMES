@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
-import { generateCnsManufacturingNo } from "@/lib/lot-numbering/lot-number-generator"
+import { generateManufacturingNoRuleAware } from "@/lib/lot-numbering/rule-aware"
 import type { CnsItemRuleContext } from "@/lib/lot-numbering/lot-rule-resolver"
 import { WorkOrderStatus, OperationStatus, Prisma } from "@prisma/client"
 import { actionError } from "@/lib/errors/action-result"
@@ -768,10 +768,19 @@ async function validateWorkOrderOperationAssignments(
 // ─── Business Logic ───────────────────────────────────────────────────────────
 
 export async function generateOrderNo(tenantId: string): Promise<string> {
+  return nextWorkOrderNo(prisma, tenantId)
+}
+
+/** 작업지시번호(WO-연도-순번). 트랜잭션 클라이언트로 부르면 같은 해 채번을 advisory lock 으로 직렬화한다. */
+async function nextWorkOrderNo(db: Pick<Prisma.TransactionClient, "workOrder">, tenantId: string): Promise<string> {
   const { year } = kstDateParts()
   const prefix = `WO-${year}-`
+  const lockable = db as Partial<Prisma.TransactionClient>
+  if (typeof lockable.$executeRaw === "function" && db !== (prisma as unknown)) {
+    await lockable.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wo-no:${tenantId}:${year}`}, 0))`
+  }
 
-  const latest = await prisma.workOrder.findFirst({
+  const latest = await db.workOrder.findFirst({
     where: {
       tenantId,
       orderNo: { startsWith: prefix },
@@ -845,7 +854,8 @@ export async function generateManufacturingNo(
   sequenceOffset = 0,
 ): Promise<string> {
   const itemContext = await getCnsItemRuleContext(tenantId, itemId)
-  return generateCnsManufacturingNo(prisma, tenantId, itemContext, new Date(), sequenceOffset)
+  // 품목 설정 → 활성 번호 규칙(SERIAL) → 기존 제조번호 규칙 순으로 적용한다.
+  return generateManufacturingNoRuleAware(prisma, tenantId, itemContext, new Date(), sequenceOffset)
 }
 
 async function validateProductionPlanItemForWorkOrder(
@@ -923,13 +933,15 @@ export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: stri
 
   try {
     await withUniqueBusinessNumberRetry(async (attempt) => {
-      const orderNo = await generateOrderNo(tenantId)
-      const finalManufacturingNo = useManualManufacturingNo
-        ? trimmed!
-        : await generateManufacturingNo(tenantId, headerFields.itemId, attempt)
+      const autoItemContext = useManualManufacturingNo ? null : await getCnsItemRuleContext(tenantId, headerFields.itemId)
 
       await withQuantityTransactionRetry(() => prisma.$transaction(async (tx) => {
         await lockProductionPlanItemsForUpdate(tx, tenantId, [headerFields.productionPlanItemId])
+        // 자동 제조번호는 트랜잭션 안에서 번호 키 잠금과 함께 발급한다(규칙 → 기존 규칙 순). 수동 입력은 그대로 사용한다.
+        const orderNo = await nextWorkOrderNo(tx, tenantId)
+        const finalManufacturingNo = useManualManufacturingNo
+          ? trimmed!
+          : await generateManufacturingNoRuleAware(tx, tenantId, autoItemContext!, new Date(), attempt, true)
         await validateProductionPlanItemForWorkOrder(
           tx,
           headerFields.productionPlanItemId,

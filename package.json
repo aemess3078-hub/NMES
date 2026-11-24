@@ -73,6 +73,7 @@
     "test:standardless-defect-flow": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-standardless-defect-flow.ts",
     "test:production-quantity-flow": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-production-quantity-flow.ts",
     "test:material-issue-integrity": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-material-issue-integrity.ts",
+    "test:numbering-rule-allocation": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-numbering-rule-allocation.ts",
     "test:bom-integrity": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-bom-integrity.ts",
     "test:numbering-rule-management": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-numbering-rule-management.ts",
     "test:login-lockout": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-login-lockout.ts",

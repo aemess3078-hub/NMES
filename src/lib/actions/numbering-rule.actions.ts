@@ -17,6 +17,7 @@ import {
   validateNumberingRuleTokens,
 } from "@/lib/numbering-rule-core"
 import { kstDateParts } from "@/lib/business-numbering"
+import { computeNextRuleNumber } from "@/lib/lot-numbering/rule-allocation"
 
 // 번호 규칙 "관리"(조회·저장·빌더 공통코드 조회)는 Developer/OWNER/ADMIN 만 (H-07).
 // 번호 유형(LOT, SERIAL=제조번호)은 모두 같은 정책이며, 새 유형이 추가되면 isNumberingRuleType 검증에서 막힌다.
@@ -86,6 +87,21 @@ export async function upsertNumberingRule(
   }
   revalidatePath("/app/mes/lot-rules")
   return { success: true, data: undefined }
+}
+
+// ─── 다음 발급 번호 미리보기 (B-22 2단계) ─────────────────────────────────────
+// 실제 발급(작업지시 제조번호·자재입고 LOT·제조번호 없는 완제품 LOT)과 같은 함수·같은 원장 기준으로 계산한다.
+// 읽기 전용이라 번호를 소모하지 않는다. 저장된 규칙이 없거나 비활성이면 null.
+export async function previewNextNumber(_tenantId: string, type: "LOT" | "SERIAL"): Promise<string | null> {
+  const user = await requireNumberingRuleManager()
+  if (!isNumberingRuleType(type)) return null
+  return computeNextRuleNumber(prisma, {
+    tenantId: user.tenantId,
+    type,
+    ledger: type === "SERIAL" ? "MANUFACTURING" : "LOT",
+    context: {},
+    date: new Date(),
+  })
 }
 
 // ─── 빌더용 공통코드 그룹 목록 ───────────────────────────────────────────────
@@ -202,13 +218,22 @@ export async function generateNumber(
   // 기간 키·날짜 토큰은 KST(Asia/Seoul) 기준 — 서버가 UTC 여도 한국 날짜와 어긋나지 않는다 (B-22 1단계)
   const periodKey = computePeriodKey(tokens, today)
 
-  const seqRecord = await prisma.$transaction(async (tx) => {
-    return tx.numberingSequence.upsert({
-      where: { ruleId_periodKey: { ruleId: rule.id, periodKey } },
-      update: { current: { increment: 1 } },
-      create: { ruleId: rule.id, periodKey, current: 1 },
-    })
+  // 이미 발급·예약·수동 입력으로 쓰인 번호는 건너뛴다(수동 입력과의 충돌 방지). 순번 카운터와 원장이 어긋나도 중복 번호를 돌려주지 않는다.
+  return prisma.$transaction(async (tx) => {
+    let rendered = ""
+    for (let guard = 0; guard < 1000; guard++) {
+      const seqRecord = await tx.numberingSequence.upsert({
+        where: { ruleId_periodKey: { ruleId: rule.id, periodKey } },
+        update: { current: { increment: 1 } },
+        create: { ruleId: rule.id, periodKey, current: 1 },
+      })
+      rendered = renderNumber(tokens, seqRecord.current, context ?? {}, today)
+      const used = type === "SERIAL"
+        ? await tx.workOrder.findFirst({ where: { tenantId, manufacturingNo: rendered }, select: { id: true } })
+        : (await tx.lot.findFirst({ where: { tenantId, lotNo: rendered }, select: { id: true } })) ??
+          (await tx.lotNumberReservation.findFirst({ where: { tenantId, lotNo: rendered }, select: { id: true } }))
+      if (!used) return rendered
+    }
+    throw new Error("사용 가능한 번호를 찾지 못했습니다. 번호 규칙의 순번 자릿수를 확인해 주세요.")
   })
-
-  return renderNumber(tokens, seqRecord.current, context ?? {}, today)
 }

@@ -26,14 +26,14 @@ export default async function NumberingRulesPage() {
       <div>
         <h1 className="text-[26px] font-semibold tracking-tight">번호 규칙 관리</h1>
         <p className="text-[15px] text-muted-foreground mt-1">
-          LOT 및 시리얼 번호의 자동 생성 규칙을 설정합니다.
+          자재입고 LOT, 작업지시 제조번호, 제조번호가 없는 완제품 LOT의 자동 생성 규칙을 설정합니다. 품목에 직접 설정된 LOT 규칙이 있으면 품목 설정이 우선합니다.
         </p>
       </div>
 
       <div className="space-y-8">
         <NumberingRuleBuilder
           type="LOT"
-          label="LOT 번호 규칙"
+          label="LOT 번호 규칙 (자재입고·제조번호 없는 완제품)"
           initialTokens={lotTokens}
           tenantId={tenantId}
           codeGroups={codeGroups}
@@ -41,7 +41,7 @@ export default async function NumberingRulesPage() {
         <div className="border-t" />
         <NumberingRuleBuilder
           type="SERIAL"
-          label="시리얼 번호 규칙"
+          label="제조번호 규칙 (작업지시)"
           initialTokens={serialTokens}
           tenantId={tenantId}
           codeGroups={codeGroups}

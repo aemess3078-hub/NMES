@@ -1,5 +1,5 @@
 import { Prisma, type Lot } from "@prisma/client"
-import { generateCnsFinishedGoodsLotNo } from "@/lib/lot-numbering/lot-number-generator"
+import { generateFinishedGoodsLotNoRuleAware } from "@/lib/lot-numbering/rule-aware"
 import type { CnsItemRuleContext } from "@/lib/lot-numbering/lot-rule-resolver"
 
 export type FinishedGoodsLotTx = Prisma.TransactionClient
@@ -123,7 +123,7 @@ export async function createFinishedGoodsLot(
           workOrder.itemId,
           forceNewLot ?? false,
         )
-      : await generateCnsFinishedGoodsLotNo(tx, tenantId, itemContext, new Date(), attempt)
+      : await generateFinishedGoodsLotNoRuleAware(tx, tenantId, itemContext, new Date(), attempt, true)
 
     try {
       return await tx.lot.create({
