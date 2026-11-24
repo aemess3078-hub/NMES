@@ -149,6 +149,10 @@ export async function generateNumber(
   type: "LOT" | "SERIAL",
   context?: Partial<Record<ContextKey, string>>
 ): Promise<string> {
+  // 번호 발급은 "규칙 관리"가 아니라 LOT 등록 업무이므로 LOT CREATE 권한으로 호출을 제한한다.
+  // (비로그인/권한 없는 호출이 시퀀스를 소모하는 것을 막는다. 규칙 변경은 별도 권한 — S-05)
+  await requireResourcePermission("LOT", "CREATE")
+
   let rule
   try {
     rule = await prisma.numberingRule.findUnique({

@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic"
 
 import { redirect } from "next/navigation"
 import { getCurrentUser } from "@/lib/auth"
-import { isDeveloperUser } from "@/lib/developer"
+import { canHandleSupportRequests } from "@/lib/support-request-access"
 import { getSupportRequests } from "@/lib/actions/support-request.actions"
 import { SupportRequestsClient } from "./support-requests-client"
 
@@ -15,11 +15,7 @@ export default async function SupportRequestsPage() {
   const tenantId = user.tenantId
 
   // 관리자: ADMIN 이상 역할 또는 개발자 계정
-  const isAdmin =
-    isDeveloperUser(user) ||
-    user.role === "OWNER" ||
-    user.role === "ADMIN" ||
-    user.role === "MANAGER"
+  const isAdmin = canHandleSupportRequests(user)
 
   const items = await getSupportRequests(tenantId, user.profileId, isAdmin)
 

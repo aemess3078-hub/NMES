@@ -2,8 +2,17 @@
 
 import { prisma } from "@/lib/db/prisma"
 import { revalidatePath } from "next/cache"
-import type { SupportType, SupportStatus, SupportPriority } from "@prisma/client"
+import { SupportType, SupportStatus, SupportPriority } from "@prisma/client"
 import { isMissingDbObjectError } from "@/lib/db/prisma-error"
+import { getCurrentUser } from "@/lib/auth"
+import { canHandleSupportRequests } from "@/lib/support-request-access"
+
+const SUPPORT_TYPES: readonly string[] = Object.values(SupportType)
+const SUPPORT_PRIORITIES: readonly string[] = Object.values(SupportPriority)
+const SUPPORT_STATUSES: readonly string[] = Object.values(SupportStatus)
+
+const TITLE_MAX_LENGTH = 200
+const CONTENT_MAX_LENGTH = 10000
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -28,9 +37,8 @@ export type SupportRequestItem = {
   updatedAt: string          // ISO string
 }
 
+// 작성자(authorId)·테넌트(tenantId)는 클라이언트 입력을 신뢰하지 않고 로그인 세션에서 가져온다.
 export type CreateSupportRequestInput = {
-  tenantId: string
-  authorId: string
   type: SupportType
   priority: SupportPriority
   title: string
@@ -43,7 +51,6 @@ export type UpdateSupportRequestInput = {
   status?: SupportStatus
   answer?: string | null
   adminNote?: string | null
-  handledById?: string
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -97,15 +104,20 @@ function toItem(row: {
  * - 일반 사용자: 본인 요청만 조회
  */
 export async function getSupportRequests(
-  tenantId: string,
-  currentProfileId: string,
-  isAdmin: boolean,
+  _tenantId: string,
+  _currentProfileId: string,
+  _isAdmin: boolean,
 ): Promise<SupportRequestItem[]> {
+  // 인자(tenantId/profileId/isAdmin)는 클라이언트가 임의로 바꿔 호출할 수 있으므로 쓰지 않고,
+  // 로그인 세션에서 사용자·테넌트·처리 권한을 다시 결정한다. (시그니처는 기존 호출부 호환용으로 유지)
+  const user = await getCurrentUser()
+  if (!user) throw new Error("UNAUTHORIZED")
+  const canHandle = canHandleSupportRequests(user)
   try {
     const rows = await prisma.supportRequest.findMany({
       where: {
-        tenantId,
-        ...(isAdmin ? {} : { authorId: currentProfileId }),
+        tenantId: user.tenantId,
+        ...(canHandle ? {} : { authorId: user.profileId }),
       },
       include: {
         author: { select: { name: true, email: true } },
@@ -121,9 +133,15 @@ export async function getSupportRequests(
 }
 
 export async function getSupportRequestById(id: string): Promise<SupportRequestItem | null> {
+  const user = await getCurrentUser()
+  if (!user) throw new Error("UNAUTHORIZED")
   try {
-    const row = await prisma.supportRequest.findUnique({
-      where: { id },
+    const row = await prisma.supportRequest.findFirst({
+      where: {
+        id,
+        tenantId: user.tenantId,
+        ...(canHandleSupportRequests(user) ? {} : { authorId: user.profileId }),
+      },
       include: {
         author: { select: { name: true, email: true } },
         handledBy: { select: { name: true } },
@@ -141,14 +159,27 @@ export async function getSupportRequestById(id: string): Promise<SupportRequestI
 export async function createSupportRequest(
   input: CreateSupportRequestInput,
 ): Promise<SupportRequestItem> {
+  // 로그인한 모든 역할이 등록 가능. 작성자·테넌트는 세션에서 결정한다(클라이언트 값 무시).
+  const user = await getCurrentUser()
+  if (!user) throw new Error("UNAUTHORIZED")
+
+  const title = String(input.title ?? "").trim()
+  const content = String(input.content ?? "").trim()
+  if (!title) throw new Error("제목을 입력해주세요.")
+  if (!content) throw new Error("상세 내용을 입력해주세요.")
+  if (title.length > TITLE_MAX_LENGTH) throw new Error(`제목은 ${TITLE_MAX_LENGTH}자 이하로 입력해주세요.`)
+  if (content.length > CONTENT_MAX_LENGTH) throw new Error(`상세 내용은 ${CONTENT_MAX_LENGTH}자 이하로 입력해주세요.`)
+  if (!SUPPORT_TYPES.includes(input.type)) throw new Error("올바르지 않은 요청 유형입니다.")
+  if (!SUPPORT_PRIORITIES.includes(input.priority)) throw new Error("올바르지 않은 우선순위입니다.")
+
   const row = await prisma.supportRequest.create({
     data: {
-      tenantId: input.tenantId,
-      authorId: input.authorId,
+      tenantId: user.tenantId,
+      authorId: user.profileId,
       type: input.type,
       priority: input.priority,
-      title: input.title.trim(),
-      content: input.content.trim(),
+      title,
+      content,
       imageUrl: input.imageUrl ?? null,
       status: "OPEN",
     },
@@ -166,18 +197,33 @@ export async function createSupportRequest(
 export async function updateSupportRequest(
   input: UpdateSupportRequestInput,
 ): Promise<SupportRequestItem> {
+  // 처리(답변·상태 변경)는 처리 권한자만. 처리자(handledById)는 세션 사용자로 기록한다.
+  const user = await getCurrentUser()
+  if (!user) throw new Error("UNAUTHORIZED")
+  if (!canHandleSupportRequests(user)) throw new Error("FORBIDDEN")
+
+  if (input.status !== undefined && !SUPPORT_STATUSES.includes(input.status)) {
+    throw new Error("올바르지 않은 처리 상태입니다.")
+  }
+
+  const existing = await prisma.supportRequest.findFirst({
+    where: { id: input.id, tenantId: user.tenantId },
+    select: { id: true },
+  })
+  if (!existing) throw new Error("요청사항을 찾을 수 없습니다.")
+
   const now = new Date()
   const isResolved =
     input.status === "ANSWERED" ||
     input.status === "COMPLETED"
 
   const row = await prisma.supportRequest.update({
-    where: { id: input.id },
+    where: { id: existing.id },
     data: {
       ...(input.status !== undefined && { status: input.status }),
       ...(input.answer !== undefined && { answer: input.answer }),
       ...(input.adminNote !== undefined && { adminNote: input.adminNote }),
-      ...(input.handledById !== undefined && { handledById: input.handledById }),
+      handledById: user.profileId,
       ...(isResolved && { handledAt: now }),
     },
     include: {

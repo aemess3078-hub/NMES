@@ -139,8 +139,6 @@ function CreateSheet({ open, onClose, tenantId, authorId, onCreated }: CreateShe
     setError("")
 
     const input: CreateSupportRequestInput = {
-      tenantId,
-      authorId,
       type,
       priority,
       title: title.trim(),
@@ -266,7 +264,6 @@ function DetailDialog({ item, onClose, isAdmin, currentProfileId, onUpdated }: D
           status,
           answer: answer.trim() || null,
           adminNote: adminNote.trim() || null,
-          handledById: currentProfileId,
         })
         onUpdated(updated)
         setEditMode(false)
