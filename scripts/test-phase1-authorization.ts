@@ -136,6 +136,44 @@ async function main() {
     loginAs(h.users.OWNER)
     ok((await outcome(() => quotation.getQuotations())).ok, "OWNER: 항상 허용")
 
+    // ── S-04 추가 선별 15개: 소스에 가드가 있고, 화면 규칙과 같은 의미로 동작한다 ──
+    const { readFileSync } = require("node:fs") as typeof import("node:fs")
+    const { join } = require("node:path") as typeof import("node:path")
+    const targets: Array<[string, string, string, unknown[]]> = [
+      ["sales-order", "getSalesOrders", "SALES_ORDER", []],
+      ["sales-order", "getSalesOrderStatusRows", "SALES_ORDER", []],
+      ["shipment", "getShipments", "SHIPMENT", []],
+      ["shipment", "getDeliveryStatusRows", "SHIPMENT", []],
+      ["purchase-order", "getPurchaseOrders", "PURCHASE_ORDER", [h.tenantId]],
+      ["purchase-order", "getPendingPurchaseOrdersForReceipt", "PURCHASE_ORDER", [h.tenantId, h.siteId]],
+      ["inventory", "getGroupedMaterialInventoryBalances", "INVENTORY", []],
+      ["inventory", "getGroupedInventoryBalances", "INVENTORY", []],
+      ["project-order", "getProjectOrders", "PROJECT_ORDER", []],
+      ["project-issue", "getProjectIssueList", "PROJECT_ISSUE", []],
+      ["project-stage", "getProjectProgressList", "PROJECT_STAGE", []],
+      ["outsourcing", "getOutsourcingData", "PURCHASE_ORDER", []],
+      ["inspection-stages", "getInspectionsByStage", "QUALITY_INSPECTION", []],
+      ["production-progress", "getProductionProgressData", "WORK_RESULT", [{}]],
+    ]
+    for (const [file, fn, resource] of targets) {
+      const src = readFileSync(join(process.cwd(), `src/lib/actions/${file}.actions.ts`), "utf8")
+      const at = src.indexOf(`export async function ${fn}(`)
+      const bodyStart = src.indexOf("{", src.indexOf(")", at))
+      ok(at >= 0 && src.slice(bodyStart, bodyStart + 200).includes(`requireResourceReadAccess("${resource}")`), `${fn}: ${resource} 읽기 가드가 함수 첫머리에 있다`)
+    }
+    for (const [file, fn, resource, args] of targets) {
+      const mod = require(`../src/lib/actions/${file}.actions`) as Record<string, (...a: unknown[]) => Promise<unknown>>
+      await prisma.rolePermission.deleteMany({ where: { tenantId: h.tenantId, role: "VIEWER", resource, action: "READ" } })
+      loginAs(h.users.VIEWER)
+      const open = await outcome(() => mod[fn](...args))
+      ok(!isDenied(open), `${fn}: READ 행 미설정이면 현행처럼 허용(권한 때문에 막히지 않음)`)
+      await prisma.rolePermission.create({ data: { tenantId: h.tenantId, role: "VIEWER", resource, action: "READ", isAllowed: false } })
+      ok(isDenied(await outcome(() => mod[fn](...args))), `${fn}: READ 가 명시적으로 거부되면 직접 호출도 거부`)
+      loginAs(null)
+      ok(isDenied(await outcome(() => mod[fn](...args))), `${fn}: 비로그인 거부`)
+      await prisma.rolePermission.deleteMany({ where: { tenantId: h.tenantId, role: "VIEWER", resource, action: "READ" } })
+    }
+
     console.log(`\nphase1 authorization: ${passed} PASS`)
   } finally {
     await cleanupHarness(h)

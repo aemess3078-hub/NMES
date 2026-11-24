@@ -195,6 +195,7 @@ export type GroupedMaterialStock = {
 }
 
 export async function getGroupedMaterialInventoryBalances(): Promise<GroupedMaterialStock[]> {
+  await requireResourceReadAccess("INVENTORY")
   const balances = await getMaterialInventoryBalances()
 
   type Accumulator = {
@@ -313,6 +314,7 @@ export type GroupedInventoryStock = {
 }
 
 export async function getGroupedInventoryBalances(): Promise<GroupedInventoryStock[]> {
+  await requireResourceReadAccess("INVENTORY")
   const tenantId = await getTenantId()
   const rows = await prisma.inventoryBalance.findMany({
     where: {

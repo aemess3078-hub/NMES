@@ -5,7 +5,7 @@ import { requireRole } from "@/lib/auth"
 import { SalesOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { getErrorMessage } from "@/lib/utils"
-import { hasResourcePermission, getCurrentPermissionSnapshot, requireResourcePermission } from "@/lib/auth/role-permissions"
+import { hasResourcePermission, getCurrentPermissionSnapshot, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { buildAuditChanges, recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
 import { getSalesOrderProgressForTenant } from "@/lib/sales-order-progress.server"
@@ -13,6 +13,7 @@ import { getSalesOrderProgressForTenant } from "@/lib/sales-order-progress.serve
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
 export async function getSalesOrders(tenantId: string) {
+  await requireResourceReadAccess("SALES_ORDER")
   const rows = await prisma.salesOrder.findMany({
     where: { tenantId },
     include: {
@@ -38,6 +39,7 @@ export async function getSalesOrders(tenantId: string) {
 export type SalesOrderStatusRow = Awaited<ReturnType<typeof getSalesOrderStatusRows>>[number]
 
 export async function getSalesOrderStatusRows(tenantId: string) {
+  await requireResourceReadAccess("SALES_ORDER")
   const rows = await prisma.salesOrder.findMany({
     where: { tenantId },
     select: {

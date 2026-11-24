@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache"
 
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, getCurrentUser } from "@/lib/auth"
+import { getRequestIp } from "@/lib/request-ip"
+import { takePopPinProbeSlot } from "@/lib/login-lock"
 import { canAccessFullUserManagement } from "@/lib/developer"
 import { hashPassword, validatePassword } from "@/lib/password"
 import { maskSensitiveFields } from "@/lib/sanitize"
@@ -127,6 +129,11 @@ export async function createSignupRequest(
     assertValidPopPin(popPin)
   } catch {
     return { success: false, message: "작업자 POP PIN은 4자리 숫자로 입력해 주세요." }
+  }
+
+  // 가입 신청의 PIN 중복 응답도 "사용 중인 PIN" 확인 수단이 되므로 확인 전용 액션과 같은 IP 한도를 공유한다.
+  if (!(await takePopPinProbeSlot(prisma, { tenantId, ipAddress: await getRequestIp() }))) {
+    return { success: false, message: "PIN 확인 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." }
   }
 
   const cleanLoginId = normalizeLoginId(loginId)
@@ -489,6 +496,11 @@ export async function checkSignupPopPinAvailability(
     assertValidPopPin(pin)
   } catch {
     return { available: false, message: "작업자 POP PIN은 4자리 숫자로 입력해 주세요." }
+  }
+
+  // 비로그인으로 호출 가능한 확인이므로 IP 단위 한도를 둔다(없으면 사용 중인 PIN 목록을 전부 알아낼 수 있다).
+  if (!(await takePopPinProbeSlot(prisma, { tenantId, ipAddress: await getRequestIp() }))) {
+    return { available: false, message: "PIN 확인 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." }
   }
 
   let fingerprint: string

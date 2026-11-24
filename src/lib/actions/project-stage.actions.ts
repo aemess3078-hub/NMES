@@ -6,7 +6,7 @@ import { requireRole, getTenantId } from "@/lib/auth"
 import { getErrorMessage } from "@/lib/utils"
 import { validateRoutingForItem } from "@/lib/actions/routing.actions"
 import { getRoutingsForItem } from "@/lib/actions/work-order.actions"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 // ─── 청운커팅 사업계획서 "프로젝트관리 > 프로젝트 진행현황" ──────────────────────────
 //
@@ -105,6 +105,7 @@ export type ProjectProgressRow = {
 }
 
 export async function getProjectProgressList(): Promise<ProjectProgressRow[]> {
+  await requireResourceReadAccess("PROJECT_STAGE")
   const tenantId = await getTenantId()
   return prisma.projectOrder.findMany({
     where: { tenantId },

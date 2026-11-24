@@ -1,5 +1,6 @@
 "use server"
 
+import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { WipMovementType, WorkOrderStatus } from "@prisma/client"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId } from "@/lib/auth"
@@ -60,6 +61,7 @@ function assertNewMesBrand(): void {
 export async function getProductionProgressData(
   filter?: ProductionProgressFilter
 ): Promise<ProductionProgressData> {
+  await requireResourceReadAccess("WORK_RESULT")
   assertNewMesBrand()
   const tenantId = await getTenantId()
   const referenceDate = new Date()

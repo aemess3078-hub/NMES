@@ -6,7 +6,7 @@ import { isMissingDbObjectError } from "@/lib/db/prisma-error"
 import { InspectionStage, InspectionResult } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { assertInspectionHistoryMutable, validateInspectionMutationContext } from "./quality-inspection-integrity.helpers"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 export type InspectionStageRow = {
   id: string
@@ -34,6 +34,7 @@ export type InspectionStageRow = {
 }
 
 export async function getInspectionsByStage(stage?: InspectionStage): Promise<InspectionStageRow[]> {
+  await requireResourceReadAccess("QUALITY_INSPECTION")
   const tenantId = await getTenantId()
   const rows = await prisma.qualityInspection.findMany({
     where: {

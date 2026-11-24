@@ -20,6 +20,9 @@ export const IP_FAIL_LIMIT_PASSWORD = 20
 export const IP_FAIL_LIMIT_POP = 10
 /** POP 로그인 실패 기록에 쓰는 고정 식별자 (PIN·이름 등 개인정보를 기록하지 않는다). */
 export const POP_FAIL_LOGIN_ID = "POP_PIN"
+/** 가입 화면의 "PIN 사용 중" 확인 요청 기록용 고정 식별자. 이 확인이 무제한이면 사용 중인 PIN 을 모두 알아낸 뒤 PIN 로그인 실패 제한을 우회할 수 있다. */
+export const POP_PIN_CHECK_LOGIN_ID = "POP_PIN_CHECK"
+export const IP_PROBE_LIMIT_POP_PIN_CHECK = 20
 
 export type AccountLockState = "OPEN" | "LOCKED" | "COOLDOWN_EXPIRED"
 
@@ -53,11 +56,31 @@ export async function countRecentIpFailures(
       ipAddress: params.ipAddress,
       eventType: "LOGIN_FAIL",
       createdAt: { gte: since },
-      loginId: params.kind === "POP" ? POP_FAIL_LOGIN_ID : { not: POP_FAIL_LOGIN_ID },
+      loginId: params.kind === "POP" ? POP_FAIL_LOGIN_ID : { notIn: [POP_FAIL_LOGIN_ID, POP_PIN_CHECK_LOGIN_ID] },
     },
   })
 }
 
 export function ipFailLimit(kind: "PASSWORD" | "POP"): number {
   return kind === "POP" ? IP_FAIL_LIMIT_POP : IP_FAIL_LIMIT_PASSWORD
+}
+
+/**
+ * 공개(비로그인) PIN 사용 여부 확인에 IP 단위 한도를 적용한다. 한도 안이면 이번 확인을 기록하고 true.
+ * IP 를 알 수 없으면 제한할 수 없으므로 true (P-2: 프록시 헤더 확인 필요).
+ */
+export async function takePopPinProbeSlot(
+  db: Pick<PrismaClient, "loginHistory">,
+  params: { tenantId: string; ipAddress: string | null; now?: Date },
+): Promise<boolean> {
+  if (!params.ipAddress) return true
+  const since = new Date((params.now ?? new Date()).getTime() - IP_FAIL_WINDOW_MS)
+  const used = await db.loginHistory.count({
+    where: { tenantId: params.tenantId, ipAddress: params.ipAddress, loginId: POP_PIN_CHECK_LOGIN_ID, createdAt: { gte: since } },
+  })
+  if (used >= IP_PROBE_LIMIT_POP_PIN_CHECK) return false
+  await db.loginHistory.create({
+    data: { tenantId: params.tenantId, loginId: POP_PIN_CHECK_LOGIN_ID, eventType: "LOGIN_FAIL", ipAddress: params.ipAddress },
+  })
+  return true
 }

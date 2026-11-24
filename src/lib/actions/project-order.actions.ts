@@ -10,7 +10,7 @@ import {
   PROJECT_ORDER_STATUS_TRANSITIONS,
   PROJECT_ORDER_CREATABLE_STATUSES,
 } from "@/lib/project-order-status"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 // ─── 청운커팅 사업계획서 "영업관리 > 프로젝트 오더" ────────────────────────────────
 //
@@ -54,6 +54,7 @@ export type ProjectOrderRow = {
 }
 
 export async function getProjectOrders(): Promise<ProjectOrderRow[]> {
+  await requireResourceReadAccess("PROJECT_ORDER")
   const tenantId = await getTenantId()
   return prisma.projectOrder.findMany({
     where: { tenantId },

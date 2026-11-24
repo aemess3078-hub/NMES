@@ -7,7 +7,7 @@ import { requireRole, getTenantId } from "@/lib/auth"
 import { getErrorMessage } from "@/lib/utils"
 import { toKstDateKey } from "@/lib/date/kst"
 import { PROJECT_ISSUE_BLOCKED_ORDER_STATUSES } from "@/lib/project-issue-status"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 // ─── 청운커팅 사업계획서 "프로젝트관리 > 이슈 관리" ───────────────────────────────
 //
@@ -125,6 +125,7 @@ const ISSUE_LIST_SELECT = {
 } satisfies Prisma.ProjectIssueSelect
 
 export async function getProjectIssueList(): Promise<ProjectIssueRow[]> {
+  await requireResourceReadAccess("PROJECT_ISSUE")
   const tenantId = await getTenantId()
   const rows = await prisma.projectIssue.findMany({
     where: { tenantId },
@@ -203,6 +204,7 @@ export type ProjectIssueDetail = ProjectIssueRow & {
 }
 
 export async function getProjectIssueDetail(id: string): Promise<ProjectIssueDetail> {
+  await requireResourceReadAccess("PROJECT_ISSUE")
   const tenantId = await getTenantId()
   const r = await prisma.projectIssue.findFirst({
     where: { id, tenantId },

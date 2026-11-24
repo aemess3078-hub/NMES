@@ -5,7 +5,7 @@ import { requireRole } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { assertLotQualityReleaseAllowed } from "./quality-release-gate.helpers"
 import type { Prisma } from "@prisma/client"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import {
   lockInventoryBalancesForUpdate,
   lockSalesOrderItemsForUpdate,
@@ -15,6 +15,7 @@ import { recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
 
 export async function getShipments(tenantId: string) {
+  await requireResourceReadAccess("SHIPMENT")
   const rows = await prisma.shipmentOrder.findMany({
     where: { tenantId },
     include: {
@@ -52,6 +53,7 @@ export async function getShipments(tenantId: string) {
 export type DeliveryStatusRow = Awaited<ReturnType<typeof getDeliveryStatusRows>>[number]
 
 export async function getDeliveryStatusRows(tenantId: string) {
+  await requireResourceReadAccess("SHIPMENT")
   const rows = await prisma.shipmentOrder.findMany({
     where: { tenantId },
     select: {

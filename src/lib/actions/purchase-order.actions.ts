@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { Prisma, PurchaseOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { buildAuditChanges, recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
 import { withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
 import { allocatePurchaseOrderNo } from "@/lib/services/purchase-order-number.service"
@@ -23,6 +23,7 @@ const NON_OUTSOURCING_PURCHASE_ORDER_WHERE = {
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
 export async function getPurchaseOrders(tenantId: string) {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const rows = await prisma.purchaseOrder.findMany({
     where: {
       tenantId,
@@ -63,6 +64,7 @@ export async function getPurchaseOrders(tenantId: string) {
 //  - 입고 대기 상태(ORDERED / PARTIAL_RECEIVED)만
 //  - 외주발주(OS- / [OUTSOURCING]) 제외 — getPurchaseOrders와 동일 정책
 export async function getPendingPurchaseOrdersForReceipt(tenantId: string, siteId: string) {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const rows = await prisma.purchaseOrder.findMany({
     where: {
       tenantId,

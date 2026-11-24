@@ -5,7 +5,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { Prisma, PurchaseOrderStatus, ReceivingInspectionResult } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { randomBytes } from "crypto"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import {
   lockPurchaseOrderItemsForUpdate,
   lockWorkOrderOperationForUpdate,
@@ -748,6 +748,7 @@ export async function inspectOutsourcedWipUnit(
 export async function getOutsourcingData(
   filter: OutsourcingFilter = {}
 ): Promise<OutsourcingData> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   const now = new Date()
 
