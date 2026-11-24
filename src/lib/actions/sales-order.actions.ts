@@ -13,6 +13,12 @@ import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-re
 import { UserError } from "@/lib/errors/user-error"
 import { assertDeletable, assertManualStatusChange, isTerminalStatus, SALES_ORDER_STATUS_LABEL } from "@/lib/sales-order-status"
 import { loadSalesOrderFollowUps } from "@/lib/sales-order-followups.server"
+import { createHash } from "node:crypto"
+import { REQUEST_ID_PATTERN } from "@/lib/services/receiving-request.service"
+import { lockSalesOrderItemsForUpdate, withQuantityTransactionRetry } from "@/lib/quantity-concurrency"
+import { assertWithinOrderCapacity, classifyProduction } from "@/lib/production-quantity-model"
+import { sumActiveAllocationByOrderItem } from "@/lib/production-allocation.server"
+import { ZERO_QTY, formatScaledQty } from "@/lib/quantity-scale"
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
@@ -145,6 +151,8 @@ export async function createSalesOrder(
   await requireResourcePermission("SALES_ORDER", "CREATE")
   const actor = await requireRole("OPERATOR")
   if (actor.tenantId !== tenantId) throw new Error("FORBIDDEN")
+  // D-19: 신규 수주는 확정(CONFIRMED)으로 저장한다. 화면에서 보낸 상태값은 신뢰하지 않는다(기존 수주의 상태는 바꾸지 않는다).
+  const initialStatus: SalesOrderStatus = "CONFIRMED"
   const order = await withUniqueBusinessNumberRetry(async () => {
     const orderNo = await generateSalesOrderNo(tenantId)
     return prisma.$transaction(async (tx) => {
@@ -156,7 +164,7 @@ export async function createSalesOrder(
           orderNo,
           orderDate: data.orderDate,
           deliveryDate: data.deliveryDate,
-          status: data.status,
+          status: initialStatus,
           totalAmount: data.totalAmount,
           currency: data.currency ?? "KRW",
           note: data.note,
@@ -181,7 +189,7 @@ export async function createSalesOrder(
           orderNo,
           siteId,
           customerId: data.customerId,
-          status: data.status,
+          status: initialStatus,
           itemCount: data.items.length,
           items: summarizeAuditItems(data.items, ["itemId", "qty", "unitPrice"]),
         },
@@ -365,6 +373,8 @@ export type ItemStockStatus = {
   availableStock: number   // 전체 창고 합산 가용재고
   shippableQty: number     // min(remainingQty, availableStock)
   shortageQty: number      // max(0, remainingQty - availableStock)
+  allocatedPlanQty: number // 취소되지 않은 생산계획이 이 수주에 충당하기로 한 수량 합계
+  requestableQty: number   // 아직 생산의뢰에 올릴 수 있는 수주 잔량 = max(0, 수주수량 - 충당 계획)
   isLotTracked: boolean
   defaultWarehouseId: string | null
 }
@@ -386,6 +396,7 @@ export async function checkInventoryForSalesOrder(
     select: { itemId: true, qtyAvailable: true },
   })
 
+  const allocationByOrderItem = await sumActiveAllocationByOrderItem(prisma as never, tenantId, order.items.map((i) => i.id))
   const stockMap = new Map<string, number>()
   for (const b of balances) {
     stockMap.set(b.itemId, (stockMap.get(b.itemId) ?? 0) + Number(b.qtyAvailable))
@@ -398,6 +409,8 @@ export async function checkInventoryForSalesOrder(
     const availableStock = stockMap.get(soi.itemId) ?? 0
     const shippableQty = Math.min(remainingQty, availableStock)
     const shortageQty = Math.max(0, remainingQty - availableStock)
+    const allocatedPlanQty = Number(formatScaledQty(allocationByOrderItem.get(soi.id) ?? ZERO_QTY))
+    const requestableQty = Math.max(0, orderedQty - allocatedPlanQty)
 
     return {
       salesOrderItemId: soi.id,
@@ -411,6 +424,8 @@ export async function checkInventoryForSalesOrder(
       availableStock,
       shippableQty,
       shortageQty,
+      allocatedPlanQty,
+      requestableQty,
       isLotTracked: soi.item.isLotTracked,
       defaultWarehouseId: soi.item.defaultWarehouseId,
     }
@@ -646,12 +661,37 @@ async function generateSalesRequestPlanNo(tenantId: string): Promise<string> {
   return `${prefix}-${String(seq).padStart(3, "0")}`
 }
 
+export type ProductionRequestItemInput = {
+  salesOrderItemId: string
+  itemId: string
+  /** 수주에 충당할 수량(수주생산분) */
+  qty: number
+  /** 여유 생산 수량(수주+여유생산). 0 또는 생략이면 수주생산 */
+  extraQty?: number
+  extraReason?: string | null
+}
+
+function hashProductionRequest(salesOrderId: string, items: ProductionRequestItemInput[]): string {
+  const normalized = items
+    .map((item) => [item.salesOrderItemId, item.itemId, String(item.qty), String(item.extraQty ?? 0), (item.extraReason ?? "").trim()])
+    .sort((a, b) => a[0].localeCompare(b[0]))
+  return createHash("sha256").update(JSON.stringify([salesOrderId, normalized])).digest("hex").slice(0, 16)
+}
+
+/**
+ * 수주 기반 생산의뢰 (B-20, D-01).
+ *  - 수주 행 → 수주품목 행 순으로 잠그고, 취소되지 않은 계획들의 충당 상한 합계를 뺀 잔여 가능량만큼만 의뢰한다(중복·초과 의뢰 거부).
+ *  - 충당수량(수주생산) + 여유수량(사유 필수, 수주+여유생산)을 계획 품목에 따로 저장한다.
+ *  - requestId 가 같은 재시도는 같은 결과(이미 만든 계획)를 돌려준다. 같은 requestId 에 내용이 다르면 거부한다.
+ *  - 새 생산계획은 확정(CONFIRMED)으로 저장한다(D-19).
+ */
 export async function requestProductionFromSalesOrder(
   salesOrderId: string,
-  items: { salesOrderItemId: string; itemId: string; qty: number }[],
+  items: ProductionRequestItemInput[],
   tenantId: string,
-  siteId: string
-): Promise<{ ok: boolean; planNo?: string; error?: string }> {
+  siteId: string,
+  options: { requestId?: string } = {}
+): Promise<{ ok: boolean; planNo?: string; error?: string; replayed?: boolean }> {
   await requireResourcePermission("SALES_ORDER", "UPDATE")
   await requireResourcePermission("PRODUCTION_PLAN", "CREATE")
   const actor = await requireRole("OPERATOR")
@@ -659,18 +699,65 @@ export async function requestProductionFromSalesOrder(
   if (items.length === 0) return { ok: false, error: "생산의뢰 품목이 없습니다." }
 
   try {
-    const salesOrderForNote = await prisma.salesOrder.findUnique({
-      where: { id: salesOrderId },
-      select: { orderNo: true },
-    })
-    const noteOrderRef = salesOrderForNote?.orderNo ?? ""
-    const planNote = noteOrderRef
-      ? `수주 기반 생산의뢰 (수주번호: ${noteOrderRef})`
-      : "수주 기반 생산의뢰"
+    const requestId = options.requestId?.trim() || null
+    if (requestId && !REQUEST_ID_PATTERN.test(requestId)) throw new UserError("요청 식별자가 올바르지 않습니다.", "REQUEST_ID_INVALID")
+    if (new Set(items.map((item) => item.salesOrderItemId)).size !== items.length) {
+      throw new UserError("같은 수주 품목을 한 번의 의뢰에 중복으로 넣을 수 없습니다.", "DUPLICATE_ORDER_ITEM")
+    }
+    const requestHash = hashProductionRequest(salesOrderId, items)
+    const requestTag = requestId ? `[REQ:${requestId}:${requestHash}]` : null
 
-    const planNo = await withUniqueBusinessNumberRetry(async () => {
+    const outcome = await withUniqueBusinessNumberRetry(async () => {
       const candidatePlanNo = await generateSalesRequestPlanNo(tenantId)
-      await prisma.$transaction(async (tx) => {
+      return withQuantityTransactionRetry(() => prisma.$transaction(async (tx) => {
+        // 수주 행 잠금(수주 취소·출하와 같은 순서) → 수주품목 잠금
+        await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${salesOrderId} AND "tenantId" = ${tenantId} FOR UPDATE`
+        const order = await tx.salesOrder.findFirst({
+          where: { id: salesOrderId, tenantId },
+          select: { id: true, orderNo: true, status: true, items: { select: { id: true, itemId: true, qty: true, item: { select: { code: true } } } } },
+        })
+        if (!order) throw new UserError("수주를 찾을 수 없습니다.", "NOT_FOUND")
+
+        if (requestId) {
+          const prior = await tx.productionPlan.findFirst({
+            where: { tenantId, note: { contains: `[REQ:${requestId}:` } },
+            select: { planNo: true, note: true },
+          })
+          if (prior) {
+            if (prior.note?.includes(requestTag as string)) return { planNo: prior.planNo, replayed: true }
+            throw new UserError("같은 요청 식별자로 다른 내용의 생산의뢰가 이미 처리되었습니다.", "REQUEST_ID_CONFLICT")
+          }
+        }
+
+        if (!["CONFIRMED", "IN_PRODUCTION", "PARTIAL_SHIPPED"].includes(order.status)) {
+          throw new UserError("확정된 수주만 생산의뢰할 수 있습니다.", "SO_NOT_CONFIRMED")
+        }
+        const site = await tx.site.findFirst({ where: { id: siteId, tenantId }, select: { id: true } })
+        if (!site) throw new UserError("사업장을 찾을 수 없습니다.", "SITE_NOT_FOUND")
+
+        await lockSalesOrderItemsForUpdate(tx, tenantId, items.map((item) => item.salesOrderItemId))
+        const orderItems = new Map(order.items.map((item) => [item.id, item]))
+        const otherAllocated = await sumActiveAllocationByOrderItem(tx, tenantId, items.map((item) => item.salesOrderItemId))
+
+        const planItems = items.map((input) => {
+          const orderItem = orderItems.get(input.salesOrderItemId)
+          if (!orderItem) throw new UserError("이 수주에 속하지 않은 수주 품목이 포함되어 있습니다.", "ORDER_ITEM_MISMATCH")
+          if (orderItem.itemId !== input.itemId) throw new UserError(`[${orderItem.item.code}] 수주 품목과 요청 품목이 일치하지 않습니다.`, "ITEM_MISMATCH")
+          const classified = classifyProduction({
+            hasOrderLink: true,
+            allocatedQty: input.qty,
+            extraQty: input.extraQty,
+            extraReason: input.extraReason,
+          })
+          assertWithinOrderCapacity({
+            orderedQty: orderItem.qty,
+            otherAllocatedQty: otherAllocated.get(input.salesOrderItemId) ?? ZERO_QTY,
+            requestedAllocatedQty: classified.allocatedQty,
+            itemLabel: orderItem.item.code,
+          })
+          return { input, classified }
+        })
+
         const plan = await tx.productionPlan.create({
           data: {
             tenantId,
@@ -679,23 +766,24 @@ export async function requestProductionFromSalesOrder(
             planType: "DAILY",
             startDate: new Date(),
             endDate: new Date(),
-            status: "DRAFT",
-            note: planNote,
+            status: "CONFIRMED",
+            note: `${order.orderNo ? `수주 기반 생산의뢰 (수주번호: ${order.orderNo})` : "수주 기반 생산의뢰"}${requestTag ? ` ${requestTag}` : ""}`,
             items: {
-              create: items.map((item) => ({
-                itemId: item.itemId,
-                plannedQty: item.qty,
-                salesOrderItemId: item.salesOrderItemId,
+              create: planItems.map(({ input, classified }) => ({
+                itemId: input.itemId,
+                plannedQty: formatScaledQty(classified.plannedQty),
+                salesOrderItemId: input.salesOrderItemId,
+                productionKind: classified.kind,
+                allocatedQty: formatScaledQty(classified.allocatedQty),
+                extraReason: classified.extraReason,
               })),
             },
           },
         })
 
-        // 수주 상태를 IN_PRODUCTION으로 전환
-        await tx.salesOrder.update({
-          where: { id: salesOrderId },
-          data: { status: "IN_PRODUCTION" },
-        })
+        if (order.status === "CONFIRMED") {
+          await tx.salesOrder.update({ where: { id: salesOrderId }, data: { status: "IN_PRODUCTION" } })
+        }
         await recordAuditLog(tx, {
           tenantId,
           actor,
@@ -704,10 +792,18 @@ export async function requestProductionFromSalesOrder(
           action: "CREATE",
           afterData: {
             planNo: candidatePlanNo,
+            status: "CONFIRMED",
             sourceSalesOrderId: salesOrderId,
-            sourceSalesOrderNo: noteOrderRef,
+            sourceSalesOrderNo: order.orderNo,
             itemCount: items.length,
-            items: summarizeAuditItems(items, ["salesOrderItemId", "itemId", "qty"]),
+            items: planItems.map(({ input, classified }) => ({
+              salesOrderItemId: input.salesOrderItemId,
+              itemId: input.itemId,
+              kind: classified.kind,
+              allocatedQty: formatScaledQty(classified.allocatedQty),
+              plannedQty: formatScaledQty(classified.plannedQty),
+              extraReason: classified.extraReason,
+            })),
           },
           menuName: "수주관리",
         })
@@ -717,17 +813,17 @@ export async function requestProductionFromSalesOrder(
           entityType: "SalesOrder",
           entityId: salesOrderId,
           action: "UPDATE",
-          afterData: { status: "IN_PRODUCTION", productionPlanId: plan.id, planNo: candidatePlanNo },
+          afterData: { status: order.status === "CONFIRMED" ? "IN_PRODUCTION" : order.status, productionPlanId: plan.id, planNo: candidatePlanNo },
           menuName: "수주관리",
         })
-      })
-      return candidatePlanNo
+        return { planNo: candidatePlanNo, replayed: false }
+      }))
     }, { fields: ["tenantId", "planNo"], message: "생산의뢰번호 생성 중 중복이 반복되었습니다. 다시 시도해 주세요." })
 
     revalidatePath("/app/mes/sales-orders")
     revalidatePath("/app/mes/production-plan")
-    return { ok: true, planNo }
+    return { ok: true, planNo: outcome.planNo, replayed: outcome.replayed }
   } catch (e) {
-    return { ok: false, error: getErrorMessage(e) }
+    return { ok: false, error: actionError(e, "생산의뢰를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.", "requestProductionFromSalesOrder").error }
   }
 }

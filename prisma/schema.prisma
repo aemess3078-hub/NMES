@@ -2210,6 +2210,14 @@ model ProductionPlan {
   @@index([status])
 }
 
+// D-01: 생산유형. ORDER=수주생산(계획 전량이 수주 충당), ORDER_EXTRA=수주+여유생산(충당 + 여유), STOCK=재고생산(수주 연결 없음).
+// NULL 은 기존(미분류) 데이터 — 증거가 불충분해 자동 분류하지 않은 행이며 충당 계산에서는 계획수량 전체를 충당으로 본다.
+enum ProductionKind {
+  ORDER
+  ORDER_EXTRA
+  STOCK
+}
+
 model ProductionPlanItem {
   id         String  @id @default(cuid())
   planId     String
@@ -2220,6 +2228,10 @@ model ProductionPlanItem {
   note       String?
 
   salesOrderItemId String?
+  productionKind   ProductionKind?
+  // 수주에 충당하기로 한 수량(상한). 여유수량 = plannedQty - allocatedQty.
+  allocatedQty     Decimal?        @db.Decimal(18, 6)
+  extraReason      String?
 
   plan           ProductionPlan  @relation(fields: [planId], references: [id])
   item           Item            @relation(fields: [itemId], references: [id])
@@ -2231,6 +2243,7 @@ model ProductionPlanItem {
   @@unique([planId, itemId])
   @@index([planId])
   @@index([itemId])
+  @@index([salesOrderItemId])
 }
 
 model CodeGroup {

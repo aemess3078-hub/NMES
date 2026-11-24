@@ -242,18 +242,20 @@ export function SalesOrderDetailSheet({
 
             {progress ? (
               <>
-                <div className="mb-4 grid gap-3 md:grid-cols-4 lg:grid-cols-7">
+                <div className="mb-4 grid gap-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-9">
                   <SummaryCard label="총 수주" value={progress.summary.orderedQty} />
                   <SummaryCard label="총 계획" value={progress.summary.plannedQty} />
                   <SummaryCard label="총 작업지시" value={progress.summary.workOrderQty} />
                   <SummaryCard label="총 생산실적" value={progress.summary.producedQty} />
+                  <RateCard label="생산 진행률" rate={progress.summary.productionProgressRate} hint="양품 완료 ÷ 계획" />
+                  <RateCard label="수주 충당률" rate={progress.summary.fulfillmentRate} hint="충당 완료 ÷ 수주수량" />
                   <SummaryCard label="총 완제품입고" value={progress.summary.finishedGoodsReceiptQty} />
                   <SummaryCard label="총 출하" value={progress.summary.shippedQty} />
                   <SummaryCard label="총 잔량" value={progress.summary.remainingQty} emphasis={progress.summary.remainingQty > 0} />
                 </div>
 
                 <div className="overflow-x-auto rounded-xl border">
-                  <table className="min-w-[1180px] w-full text-[13px]">
+                  <table className="min-w-[1380px] w-full text-[13px]">
                     <thead>
                       <tr className="border-b bg-muted/50 text-muted-foreground">
                         <th className="px-3 py-2.5 text-left font-medium">품목</th>
@@ -261,6 +263,8 @@ export function SalesOrderDetailSheet({
                         <th className="px-3 py-2.5 text-right font-medium">생산계획</th>
                         <th className="px-3 py-2.5 text-right font-medium">작업지시</th>
                         <th className="px-3 py-2.5 text-right font-medium">생산실적</th>
+                        <th className="px-3 py-2.5 text-right font-medium">생산 진행률</th>
+                        <th className="px-3 py-2.5 text-right font-medium">수주 충당률</th>
                         <th className="px-3 py-2.5 text-right font-medium">완제품입고</th>
                         <th className="px-3 py-2.5 text-right font-medium">출하</th>
                         <th className="px-3 py-2.5 text-right font-medium">잔량</th>
@@ -281,6 +285,11 @@ export function SalesOrderDetailSheet({
                           <td className="px-3 py-3 text-right"><Quantity value={item.plannedQty} /></td>
                           <td className="px-3 py-3 text-right"><Quantity value={item.workOrderQty} /></td>
                           <td className="px-3 py-3 text-right"><Quantity value={item.producedQty} /></td>
+                          <td className="px-3 py-3 text-right tabular-nums">{formatPercent(item.productionProgressRate)}</td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            <div>{formatPercent(item.fulfillmentRate)}</div>
+                            <div className="mt-1 text-[12px] text-muted-foreground">충당 <Quantity value={item.allocatedCompletedQty} /> / 계획 <Quantity value={item.allocatedPlanQty} />{item.extraQty > 0 ? <> · 여유 <Quantity value={item.extraQty} /></> : null}</div>
+                          </td>
                           <td className="px-3 py-3 text-right"><Quantity value={item.finishedGoodsReceiptQty} /></td>
                           <td className="px-3 py-3 text-right">
                             <div><Quantity value={item.shippedQty} /></div>
@@ -311,6 +320,20 @@ export function SalesOrderDetailSheet({
         </div>
       </SheetContent>
     </Sheet>
+  )
+}
+
+function formatPercent(rate: number): string {
+  return `${Math.round(rate * 1000) / 10}%`
+}
+
+function RateCard({ label, rate, hint }: { label: string; rate: number; hint: string }) {
+  return (
+    <div className="rounded-lg border bg-muted/20 px-3 py-2.5">
+      <p className="text-[12px] text-muted-foreground">{label}</p>
+      <p className="mt-1 text-[16px] font-semibold tabular-nums text-foreground">{formatPercent(rate)}</p>
+      <p className="text-[12px] text-muted-foreground">{hint}</p>
+    </div>
   )
 }
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useTransition } from "react"
+import { useState, useEffect, useRef, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import {
   Dialog,
@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
 import { Loader2, PackageMinus, Factory, CheckCircle2, AlertTriangle, Info } from "lucide-react"
 import { formatQuantity } from "@/lib/utils"
 import {
@@ -59,6 +60,11 @@ export function SalesOrderProcessDialog({
   const [availableLots, setAvailableLots] = useState<Record<string, AvailableFinishedGoodsLot[]>>({})
   const [lotsLoading, setLotsLoading] = useState(false)
   const [shipmentError, setShipmentError] = useState<string | null>(null)
+  // 생산의뢰 여유 수량·사유(수주+여유생산). 키: 수주품목 ID
+  const [extraByItem, setExtraByItem] = useState<Record<string, { qty: string; reason: string }>>({})
+  const [productionError, setProductionError] = useState<string | null>(null)
+  // 같은 의뢰를 더블클릭·재시도해도 한 번만 처리되도록 서버에 보내는 요청 식별자
+  const requestIdRef = useRef<string>("")
 
   // 다이얼로그 오픈 시 재고 + 창고 목록 로드, 기본 창고 자동 선택
   useEffect(() => {
@@ -68,6 +74,9 @@ export function SalesOrderProcessDialog({
     setLotSelections({})
     setAvailableLots({})
     setShipmentError(null)
+    setExtraByItem({})
+    setProductionError(null)
+    requestIdRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
     Promise.all([
       checkInventoryForSalesOrder(salesOrder.id, tenantId),
       getWarehouses(tenantId),
@@ -112,6 +121,10 @@ export function SalesOrderProcessDialog({
 
   const shippableItems = stockStatus.filter((s) => s.shippableQty > 0)
   const shortageItems = stockStatus.filter((s) => s.shortageQty > 0)
+  // 이미 생산계획에 충당된 수량은 다시 의뢰할 수 없다: 의뢰 수량 = min(부족수량, 아직 계획에 올리지 않은 수주 잔량)
+  const requestItems = shortageItems
+    .map((s) => ({ ...s, requestQty: Math.min(s.shortageQty, s.requestableQty) }))
+    .filter((s) => s.requestQty > 0)
   const allFulfilled = stockStatus.length > 0 && stockStatus.every((s) => s.shortageQty === 0)
   const lotTrackedShippable = shippableItems.filter((s) => s.isLotTracked)
   const allLotsSelected = lotTrackedShippable.every((s) => !!lotSelections[s.itemId])
@@ -154,22 +167,35 @@ export function SalesOrderProcessDialog({
   }
 
   const handleProduction = () => {
+    setProductionError(null)
+    const payload = requestItems.map((s) => {
+      const extra = extraByItem[s.salesOrderItemId]
+      const extraQty = extra && extra.qty.trim() !== "" ? Number(extra.qty) : 0
+      return {
+        salesOrderItemId: s.salesOrderItemId,
+        itemId: s.itemId,
+        qty: s.requestQty,
+        extraQty,
+        extraReason: extra?.reason ?? "",
+      }
+    })
+    const invalid = payload.find((p) => !Number.isFinite(p.extraQty) || p.extraQty < 0)
+    if (invalid) {
+      setProductionError("여유 수량은 0 이상의 숫자로 입력해 주세요.")
+      return
+    }
+    const missingReason = payload.find((p) => p.extraQty > 0 && p.extraReason.trim() === "")
+    if (missingReason) {
+      setProductionError("여유 생산 수량을 입력한 품목은 사유를 입력해야 합니다.")
+      return
+    }
     startTransition(async () => {
-      const res = await requestProductionFromSalesOrder(
-        salesOrder.id,
-        shortageItems.map((s) => ({
-          salesOrderItemId: s.salesOrderItemId,
-          itemId: s.itemId,
-          qty: s.shortageQty,
-        })),
-        tenantId,
-        siteId
-      )
+      const res = await requestProductionFromSalesOrder(salesOrder.id, payload, tenantId, siteId, { requestId: requestIdRef.current })
       if (!res.ok) {
-        alert(res.error ?? "오류가 발생했습니다.")
+        setProductionError(res.error ?? "생산의뢰를 처리하지 못했습니다.")
         return
       }
-      alert(`생산계획 ${res.planNo} 이(가) 생성되었습니다.`)
+      alert(`생산계획 ${res.planNo} 이(가) ${res.replayed ? "이미 생성되어 있습니다." : "생성되었습니다."}`)
       router.refresh()
       onOpenChange(false)
       router.push(`/app/mes/production-plan?salesOrderId=${encodeURIComponent(salesOrder.id)}`)
@@ -386,19 +412,73 @@ export function SalesOrderProcessDialog({
                   {shortageItems.length}개 품목
                 </Badge>
               </div>
-              <div className="text-[13px] text-amber-700">
-                부족 수량에 대한 생산계획(DRAFT)이 생성되고, 수주 상태가 <strong>생산중</strong>으로 변경됩니다.
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5 border-amber-400 text-amber-800 hover:bg-amber-100"
-                onClick={handleProduction}
-                disabled={isPending}
-              >
-                <Factory className="h-3.5 w-3.5" />
-                생산의뢰 생성
-              </Button>
+              {requestItems.length === 0 ? (
+                <div className="text-[13px] text-amber-700">
+                  부족 수량은 이미 생산계획에 충당되어 있어 추가로 의뢰할 수 없습니다. 생산 진행 상황은 생산계획에서 확인해 주세요.
+                </div>
+              ) : (
+                <>
+                  <div className="text-[13px] text-amber-700">
+                    의뢰 수량만큼 생산계획(확정)이 생성되고, 수주 상태가 <strong>생산중</strong>으로 변경됩니다. 여유 생산이 필요하면 수량과 사유를 입력하세요.
+                  </div>
+                  <div className="space-y-2">
+                    {requestItems.map((s) => {
+                      const extra = extraByItem[s.salesOrderItemId] ?? { qty: "", reason: "" }
+                      const hasExtra = extra.qty.trim() !== "" && Number(extra.qty) > 0
+                      return (
+                        <div key={s.salesOrderItemId} className="rounded-md border border-amber-200 bg-white p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-3 text-[14px]">
+                            <span className="font-medium">{s.itemName}</span>
+                            <span className="text-muted-foreground">
+                              수주 충당 의뢰 <strong className="text-foreground">{formatQuantity(s.requestQty)}</strong> {s.uom}
+                              {s.allocatedPlanQty > 0 && (
+                                <span className="ml-2 text-[13px]">(기존 계획 충당 {formatQuantity(s.allocatedPlanQty)})</span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-[120px_1fr] gap-2 items-center">
+                            <Input
+                              type="number"
+                              min={0}
+                              step="any"
+                              placeholder="여유 수량"
+                              aria-label={`${s.itemName} 여유 수량`}
+                              value={extra.qty}
+                              onChange={(e) => setExtraByItem((prev) => ({ ...prev, [s.salesOrderItemId]: { ...extra, qty: e.target.value } }))}
+                              className="h-9 text-[14px]"
+                            />
+                            <Input
+                              placeholder={hasExtra ? "여유 생산 사유 (필수)" : "여유 생산 사유"}
+                              aria-label={`${s.itemName} 여유 생산 사유`}
+                              value={extra.reason}
+                              maxLength={200}
+                              disabled={!hasExtra}
+                              onChange={(e) => setExtraByItem((prev) => ({ ...prev, [s.salesOrderItemId]: { ...extra, reason: e.target.value } }))}
+                              className="h-9 text-[14px]"
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {productionError && (
+                    <div role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 border border-red-200 px-3 py-2 text-[13px] text-red-700">
+                      <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                      {productionError}
+                    </div>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 border-amber-400 text-amber-800 hover:bg-amber-100"
+                    onClick={handleProduction}
+                    disabled={isPending}
+                  >
+                    <Factory className="h-3.5 w-3.5" />
+                    생산의뢰 생성
+                  </Button>
+                </>
+              )}
             </div>
           )}
 

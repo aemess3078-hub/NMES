@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/prisma"
 import { kstDaysUntil, toKstDateKey } from "@/lib/date/kst"
 import { computeProductionOutputQty } from "@/lib/actions/production-progress.service"
 import type { ProductionProgressOperationInput } from "@/lib/actions/production-progress.types"
+import { summarizeOrderItem, type PlanItemQuantityInput } from "@/lib/production-quantity-model"
 
 export type SalesOrderProductionDisplayStatus =
   | "NOT_PLANNED"
@@ -37,6 +38,16 @@ export type SalesOrderProgressItem = {
   plannedQty: number
   workOrderQty: number
   producedQty: number
+  /** 수주에 충당하기로 한 계획 수량(취소 제외, 재고생산 제외) */
+  allocatedPlanQty: number
+  /** 여유 생산 계획 수량 */
+  extraQty: number
+  /** 실제 수주에 충당된 완료 수량(양품 ∧ 충당 상한 이내) */
+  allocatedCompletedQty: number
+  /** 생산 진행률 0~1 = 양품 완료 ÷ 계획 */
+  productionProgressRate: number
+  /** 수주 충당률 0~1 = 충당 완료 ÷ 수주수량 */
+  fulfillmentRate: number
   finishedGoodsReceiptQty: number
   shippedQty: number
   plannedShipmentQty: number
@@ -55,6 +66,9 @@ export type SalesOrderProgressSummary = {
   plannedQty: number
   workOrderQty: number
   producedQty: number
+  allocatedCompletedQty: number
+  productionProgressRate: number
+  fulfillmentRate: number
   finishedGoodsReceiptQty: number
   shippedQty: number
   plannedShipmentQty: number
@@ -85,11 +99,13 @@ function resolveProductionStatus(input: {
   plannedQty: number
   workOrderQty: number
   producedQty: number
+  allocatedCompletedQty: number
 }): SalesOrderProductionDisplayStatus {
   if (input.plannedQty === 0) return "NOT_PLANNED"
   if (input.workOrderQty === 0) return "PLANNED"
   if (input.producedQty === 0) return "READY"
-  if (input.producedQty < input.orderedQty) return "IN_PROGRESS"
+  // 생산 완료는 "수주에 충당된 완료 수량"이 수주수량에 도달했을 때다(재고생산·여유분·불량은 포함하지 않는다).
+  if (input.allocatedCompletedQty < input.orderedQty) return "IN_PROGRESS"
   return "COMPLETED"
 }
 
@@ -185,6 +201,8 @@ export async function getSalesOrderProgressForTenant(params: {
             id: true,
             salesOrderItemId: true,
             plannedQty: true,
+            productionKind: true,
+            allocatedQty: true,
             plan: {
               select: {
                 id: true,
@@ -336,13 +354,23 @@ export async function getSalesOrderProgressForTenant(params: {
       }
     }
 
-    const producedQty = sum(
-      linkedWorkOrders.map((workOrder) =>
-        computeProductionOutputQty(
-          mapOperationsForProgress(operationsByWorkOrder.get(workOrder.id) ?? [])
-        )
-      )
-    )
+    const quantityInputs: PlanItemQuantityInput[] = linkedPlanItems.map((planItem) => ({
+      id: planItem.id,
+      kind: planItem.productionKind,
+      salesOrderItemId: item.id,
+      plannedQty: planItem.plannedQty,
+      allocatedQty: planItem.allocatedQty,
+      cancelled: false,
+      producedGoodQty: sum(
+        planItem.workOrders
+          .filter((workOrder) => workOrder.status !== WorkOrderStatus.CANCELLED)
+          .map((workOrder) =>
+            computeProductionOutputQty(mapOperationsForProgress(operationsByWorkOrder.get(workOrder.id) ?? []))
+          )
+      ),
+    }))
+    const quantities = summarizeOrderItem({ orderedQty: item.qty, shippedQty: item.shippedQty, planItems: quantityInputs })
+    const producedQty = quantities.producedQty
     const finishedGoodsReceiptQty = sum(
       linkedWorkOrders.map((workOrder) => receiptQtyByWorkOrder.get(workOrder.id) ?? 0)
     )
@@ -360,13 +388,18 @@ export async function getSalesOrderProgressForTenant(params: {
       plannedQty,
       workOrderQty,
       producedQty,
+      allocatedPlanQty: quantities.allocatedPlanQty,
+      extraQty: quantities.extraQty,
+      allocatedCompletedQty: quantities.allocatedCompletedQty,
+      productionProgressRate: quantities.productionProgressRate,
+      fulfillmentRate: quantities.fulfillmentRate,
       finishedGoodsReceiptQty,
       shippedQty,
       plannedShipmentQty,
       remainingQty,
       effectiveDeliveryDate: toKstDateKey(effectiveDeliveryDate),
       isOverdue: kstDaysUntil(effectiveDeliveryDate, now) < 0 && remainingQty > 0,
-      productionStatus: resolveProductionStatus({ orderedQty, plannedQty, workOrderQty, producedQty }),
+      productionStatus: resolveProductionStatus({ orderedQty, plannedQty, workOrderQty, producedQty, allocatedCompletedQty: quantities.allocatedCompletedQty }),
       shipmentStatus: resolveShipmentStatus({ orderedQty, shippedQty }),
       productionPlans: Array.from(planLinks.values()),
       workOrders: Array.from(workOrderLinks.values()),
@@ -379,6 +412,9 @@ export async function getSalesOrderProgressForTenant(params: {
     plannedQty: sum(items.map((item) => item.plannedQty)),
     workOrderQty: sum(items.map((item) => item.workOrderQty)),
     producedQty: sum(items.map((item) => item.producedQty)),
+    allocatedCompletedQty: sum(items.map((item) => item.allocatedCompletedQty)),
+    productionProgressRate: sum(items.map((item) => item.plannedQty)) > 0 ? Math.min(1, sum(items.map((item) => item.producedQty)) / sum(items.map((item) => item.plannedQty))) : 0,
+    fulfillmentRate: sum(items.map((item) => item.orderedQty)) > 0 ? Math.min(1, sum(items.map((item) => item.allocatedCompletedQty)) / sum(items.map((item) => item.orderedQty))) : 0,
     finishedGoodsReceiptQty: sum(items.map((item) => item.finishedGoodsReceiptQty)),
     shippedQty: sum(items.map((item) => item.shippedQty)),
     plannedShipmentQty: sum(items.map((item) => item.plannedShipmentQty)),

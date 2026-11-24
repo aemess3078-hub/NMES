@@ -361,7 +361,7 @@ async function main() {
   ok(functionBody(salesOrder, "src/lib/actions/sales-order.actions.ts", "createSalesOrder").includes("withUniqueBusinessNumberRetry"), "SalesOrder create retries unique orderNo collisions")
   ok(salesOrder.includes("generateSalesRequestPlanNo") && functionBody(salesOrder, "src/lib/actions/sales-order.actions.ts", "requestProductionFromSalesOrder").includes("withUniqueBusinessNumberRetry"), "SalesOrder production request retries planNo collisions")
   ok(quotation.includes("generateSalesOrderNo") && functionBody(quotation, "src/lib/actions/quotation.actions.ts", "convertToSalesOrder").includes("withUniqueBusinessNumberRetry"), "Quotation conversion reuses canonical SalesOrder generator with retry")
-  ok(functionBody(productionPlan, "src/lib/actions/production-plan.actions.ts", "createPlan").includes("withUniqueBusinessNumberRetry"), "ProductionPlan create retries unique planNo collisions")
+  ok(functionBody(productionPlan, "src/lib/actions/production-plan.actions.ts", "createPlanImpl").includes("withUniqueBusinessNumberRetry"), "ProductionPlan create retries unique planNo collisions")
   const createWorkOrderBody = functionBody(workOrder, "src/lib/actions/work-order.actions.ts", "createWorkOrder")
   ok(createWorkOrderBody.includes("withUniqueBusinessNumberRetry"), "WorkOrder create retries orderNo/manufacturingNo collisions")
   ok(!createWorkOrderBody.includes("fields: []"), "WorkOrder create does not retry every transaction P2002")

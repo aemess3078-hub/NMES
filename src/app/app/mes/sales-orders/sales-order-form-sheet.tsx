@@ -28,6 +28,7 @@ import {
   generateSalesOrderNo,
 } from "@/lib/actions/sales-order.actions"
 import { SalesOrderStatus } from "@prisma/client"
+import { manualStatusOptions, type SalesOrderStatusValue } from "@/lib/sales-order-status"
 import type { SalesOrderRow } from "./columns"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -66,7 +67,7 @@ const DEFAULT_VALUES: SalesOrderFormValues = {
   customerId: "",
   orderDate: todayString(),
   deliveryDate: "",
-  status: "DRAFT",
+  status: "CONFIRMED",
   totalAmount: undefined,
   currency: "KRW",
   note: "",
@@ -293,12 +294,12 @@ export function SalesOrderFormSheet({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>상태</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value} disabled={mode === "create"}>
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {STATUS_OPTIONS.map((opt) => (
+                        {STATUS_OPTIONS.filter((opt) => mode === "create" || !salesOrder?.status || manualStatusOptions(salesOrder.status as SalesOrderStatusValue).includes(opt.value as SalesOrderStatusValue)).map((opt) => (
                           <SelectItem key={opt.value} value={opt.value}>
                             {opt.label}
                           </SelectItem>

@@ -68,6 +68,11 @@ export function describeFollowUps(f: SalesOrderFollowUps, includeCancelled = fal
   return parts.join(", ")
 }
 
+/** 화면의 상태 선택지에 쓰는, 현재 상태에서 수동으로 바꿀 수 있는 대상 목록(현재 상태 포함). */
+export function manualStatusOptions(current: SalesOrderStatusValue): SalesOrderStatusValue[] {
+  return [current, ...MANUAL_TRANSITIONS[current]]
+}
+
 /** 수동 상태 변경 검증. 위반하면 업무 메시지(UserError)를 던진다. */
 export function assertManualStatusChange(
   from: SalesOrderStatusValue,

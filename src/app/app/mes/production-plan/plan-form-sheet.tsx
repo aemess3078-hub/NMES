@@ -36,6 +36,7 @@ import {
   PlanWithDetails,
 } from "@/lib/actions/production-plan.actions"
 import { PlanType, PlanStatus } from "@prisma/client"
+import { PRODUCTION_KIND_LABEL } from "@/lib/production-quantity-model"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -124,7 +125,7 @@ export function PlanFormSheet({
       planType: PlanType.WEEKLY,
       startDate: "",
       endDate: "",
-      status: PlanStatus.DRAFT,
+      status: PlanStatus.CONFIRMED,
       note: "",
       items: [],
     },
@@ -147,7 +148,7 @@ export function PlanFormSheet({
           planType: PlanType.WEEKLY,
           startDate: "",
           endDate: "",
-          status: PlanStatus.DRAFT,
+          status: PlanStatus.CONFIRMED,
           note: "",
           items: [],
         })
@@ -176,6 +177,9 @@ export function PlanFormSheet({
           bomId: item.bomId ?? null,
           routingId: item.routingId ?? null,
           plannedQty: Number(item.plannedQty),
+          allocatedQty: item.allocatedQty != null ? Number(item.allocatedQty) : null,
+          extraReason: item.extraReason ?? "",
+          productionKind: item.productionKind ?? null,
           note: item.note ?? "",
         })),
       })
@@ -234,10 +238,12 @@ export function PlanFormSheet({
   async function onSubmit(values: PlanFormValues) {
     setIsLoading(true)
     try {
-      if (mode === "create") {
-        await createPlan(values, tenantId)
-      } else if (plan) {
-        await updatePlan(plan.id, values)
+      const result = mode === "create"
+        ? await createPlan(values, tenantId)
+        : plan ? await updatePlan(plan.id, values) : null
+      if (result && !result.success) {
+        alert(result.error)
+        return
       }
       onOpenChange(false)
       router.refresh()
@@ -585,6 +591,35 @@ export function PlanFormSheet({
                                 </FormItem>
                               )}
                             />
+                            {(() => {
+                              const row = watchedItems[index]
+                              if (!row) return null
+                              if (!row.salesOrderItemId) {
+                                return <p className="mt-1 text-[12px] text-muted-foreground">{PRODUCTION_KIND_LABEL.STOCK}</p>
+                              }
+                              if (!row.productionKind) {
+                                return <p className="mt-1 text-[12px] text-amber-700">수주 연결 · 미분류(기존 데이터)</p>
+                              }
+                              const allocated = Number(row.allocatedQty ?? 0)
+                              const extra = Math.max(0, Number(row.plannedQty ?? 0) - allocated)
+                              return (
+                                <div className="mt-1 space-y-1">
+                                  <p className="text-[12px] text-muted-foreground">
+                                    {extra > 0 ? PRODUCTION_KIND_LABEL.ORDER_EXTRA : PRODUCTION_KIND_LABEL.ORDER} · 수주 충당 {allocated}{extra > 0 ? ` · 여유 ${extra}` : ""}
+                                  </p>
+                                  {extra > 0 && (
+                                    <Input
+                                      className="h-8 text-[13px]"
+                                      placeholder="여유 생산 사유 (필수)"
+                                      aria-label="여유 생산 사유"
+                                      maxLength={200}
+                                      value={row.extraReason ?? ""}
+                                      onChange={(e) => form.setValue(`items.${index}.extraReason`, e.target.value)}
+                                    />
+                                  )}
+                                </div>
+                              )
+                            })()}
                           </td>
 
                           {/* 비고 */}

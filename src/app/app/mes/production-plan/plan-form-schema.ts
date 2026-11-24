@@ -8,6 +8,10 @@ export const planItemFormSchema = z.object({
   bomId: z.string().optional().nullable(),
   routingId: z.string().optional().nullable(),
   plannedQty: z.number().positive("계획수량은 양수여야 합니다"),
+  // 수주 연결 품목 전용(D-01): 충당수량과 여유 사유. 재고생산 행에서는 사용하지 않는다.
+  allocatedQty: z.number().nonnegative().optional().nullable(),
+  extraReason: z.string().max(200, "여유 생산 사유는 200자 이하로 입력하세요").optional().nullable(),
+  productionKind: z.enum(["ORDER", "ORDER_EXTRA", "STOCK"]).optional().nullable(),
   note: z.string().optional().nullable(),
 })
 

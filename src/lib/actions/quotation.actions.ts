@@ -239,8 +239,9 @@ export async function convertToSalesOrder(
           customerId: quotation.customerId,
           orderNo,
           orderDate: new Date(),
+          // D-19: 견적에서 전환한 수주도 신규 수주와 같이 확정으로 저장한다.
           deliveryDate: quotation.validUntil,
-          status: "DRAFT",
+          status: "CONFIRMED",
           totalAmount: quotation.totalAmount,
           currency: quotation.currency,
           note: `견적 ${quotation.quotationNo}에서 전환`,
