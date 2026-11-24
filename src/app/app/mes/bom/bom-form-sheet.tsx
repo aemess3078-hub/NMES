@@ -78,6 +78,7 @@ export function BomFormSheet({
   tenantId,
 }: BomFormSheetProps) {
   const [isLoading, setIsLoading] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const router = useRouter()
 
   const form = useForm<BOMFormValues>({
@@ -92,12 +93,14 @@ export function BomFormSheet({
 
   useEffect(() => {
     if (open) {
+      setSubmitError(null)
       form.reset(defaultValues ?? DEFAULT_FORM_VALUES)
     }
   }, [open, defaultValues, form])
 
   async function onSubmit(values: BOMFormValues) {
     setIsLoading(true)
+    setSubmitError(null)
     try {
       const payload = {
         itemId: values.itemId,
@@ -112,15 +115,18 @@ export function BomFormSheet({
         })),
       }
 
-      if (mode === "create") {
-        await createBom(payload, tenantId)
-      } else if (bomId) {
-        await updateBom(bomId, payload)
+      const result = mode === "create"
+        ? await createBom(payload, tenantId)
+        : bomId ? await updateBom(bomId, payload) : null
+      if (result && !result.success) {
+        setSubmitError(result.error)
+        return
       }
       onOpenChange(false)
       router.refresh()
     } catch (error) {
       console.error("저장 실패:", error)
+      setSubmitError("BOM을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.")
     } finally {
       setIsLoading(false)
     }
@@ -152,6 +158,11 @@ export function BomFormSheet({
     >
       <Form {...form}>
         <div className="space-y-6">
+          {submitError && (
+            <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[14px] text-destructive">
+              {submitError}
+            </div>
+          )}
           {/* BOM 헤더 정보 */}
           <div className="space-y-4">
             <p className="text-[15px] font-medium text-foreground">BOM 정보</p>

@@ -35,9 +35,7 @@ import {
 } from "@/components/ui/table"
 import { FormSelectField, FormTextField } from "@/components/common/form-sheet"
 import {
-  createInspectionSpec,
-  updateInspectionSpec,
-  upsertInspectionItems,
+  saveInspectionSpecWithItems,
   InspectionSpecWithItems,
 } from "@/lib/actions/quality.actions"
 
@@ -192,26 +190,22 @@ export function InspectionSpecFormSheet({
 
     setIsLoading(true)
     try {
-      if (isEdit) {
-        await updateInspectionSpec(editingSpec!.id, {
-          version: values.version,
-          status: values.status,
-        })
-        await upsertInspectionItems(editingSpec!.id, mappedItems)
-      } else {
-        const created = await createInspectionSpec(
-          {
-            itemId: values.itemId,
-            routingOperationId: values.routingOperationId,
+      const result = await saveInspectionSpecWithItems(
+        {
+          id: isEdit ? editingSpec!.id : undefined,
+          spec: {
+            itemId: isEdit ? editingSpec!.itemId : values.itemId,
+            routingOperationId: isEdit ? editingSpec!.routingOperationId : values.routingOperationId,
             version: values.version,
             status: values.status,
           },
-          tenantId
-        )
-        // 등록과 동시에 검사항목 저장
-        if (itemRows.length > 0 && created?.id) {
-          await upsertInspectionItems(created.id, mappedItems)
-        }
+          items: mappedItems,
+        },
+        tenantId
+      )
+      if (!result.success) {
+        alert(result.error)
+        return
       }
       onOpenChange(false)
       router.refresh()

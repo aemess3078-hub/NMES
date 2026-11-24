@@ -7,6 +7,9 @@ import { revalidatePath } from "next/cache"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
 import { getRoutingOperationReferences, type RoutingOperationReferenceSummary } from "@/lib/routing-references.server"
 import { validateRoutingForItemContext } from "@/lib/routing-validation.server"
+import { validateRoutingOperations } from "@/lib/routing-operations-validation"
+import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-result"
+import { UserError } from "@/lib/errors/user-error"
 
 export type RoutingWithDetails = {
   id: string
@@ -181,7 +184,33 @@ async function assertItemsOwnedAndEligible(tenantId: string, itemIds: string[]) 
   }
 }
 
-export async function createRouting(data: CreateRoutingInput, _tenantId?: string) {
+async function assertWorkCentersOwned(tenantId: string, operations: RoutingOperationInput[]) {
+  const ids = Array.from(new Set(operations.map((op) => op.workCenterId)))
+  const found = await prisma.workCenter.count({ where: { id: { in: ids }, site: { tenantId } } })
+  if (found !== ids.length) throw new UserError("선택한 작업장 중 존재하지 않거나 접근할 수 없는 작업장이 있습니다.", "ROUTING_WORKCENTER_NOT_FOUND")
+}
+
+export async function createRouting(data: CreateRoutingInput, _tenantId?: string): Promise<ActionResult> {
+  try {
+    await requireResourcePermission("ROUTING", "CREATE")
+    await createRoutingImpl(data)
+    return actionOk()
+  } catch (error) {
+    return actionError(error, "라우팅을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", "createRouting")
+  }
+}
+
+export async function updateRouting(id: string, data: CreateRoutingInput): Promise<ActionResult> {
+  try {
+    await requireResourcePermission("ROUTING", "UPDATE")
+    await updateRoutingImpl(id, data)
+    return actionOk()
+  } catch (error) {
+    return actionError(error, "라우팅을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", "updateRouting")
+  }
+}
+
+async function createRoutingImpl(data: CreateRoutingInput) {
   await requireResourcePermission("ROUTING", "CREATE")
   const actor = await requireRole("OPERATOR")
   const tenantId = await getTenantId()
@@ -193,6 +222,8 @@ export async function createRouting(data: CreateRoutingInput, _tenantId?: string
   }
   await assertItemsOwnedAndEligible(tenantId, normalizedItemIds)
   const finalIsDefault = scope === "COMMON" ? false : isDefault
+  validateRoutingOperations(operations)
+  await assertWorkCentersOwned(tenantId, operations)
 
   let createdId = ""
   await prisma.$transaction(async (tx) => {
@@ -257,7 +288,7 @@ export async function createRouting(data: CreateRoutingInput, _tenantId?: string
   revalidatePath("/app/mes/routing")
 }
 
-export async function updateRouting(id: string, data: CreateRoutingInput) {
+async function updateRoutingImpl(id: string, data: CreateRoutingInput) {
   await requireResourcePermission("ROUTING", "UPDATE")
   const actor = await requireRole("OPERATOR")
   const tenantId = await getTenantId()
@@ -279,6 +310,8 @@ export async function updateRouting(id: string, data: CreateRoutingInput) {
   }
   await assertItemsOwnedAndEligible(tenantId, normalizedItemIds)
   const finalIsDefault = scope === "COMMON" ? false : isDefault
+  validateRoutingOperations(operations)
+  await assertWorkCentersOwned(tenantId, operations)
   const beforeItemIds = owned.items.map((i) => i.itemId)
   const beforeScope = owned.scope
 

@@ -176,7 +176,11 @@ export function SalesOrderFormSheet({
       if (mode === "create") {
         await createSalesOrder(tenantId, siteId, payload)
       } else if (salesOrder) {
-        await updateSalesOrder(salesOrder.id, payload)
+        const result = await updateSalesOrder(salesOrder.id, payload)
+        if (!result.success) {
+          alert(result.error)
+          return
+        }
       }
       onOpenChange(false)
       router.refresh()

@@ -141,10 +141,12 @@ export function RoutingFormSheet({
         })),
       }
 
-      if (mode === "create") {
-        await createRouting(payload, tenantId)
-      } else if (routing) {
-        await updateRouting(routing.id, payload)
+      const result = mode === "create"
+        ? await createRouting(payload, tenantId)
+        : routing ? await updateRouting(routing.id, payload) : null
+      if (result && !result.success) {
+        alert(result.error)
+        return
       }
       onOpenChange(false)
       router.refresh()

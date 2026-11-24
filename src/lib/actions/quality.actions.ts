@@ -12,6 +12,9 @@ import {
   DefectDisposition,
 } from "@prisma/client"
 import { revalidatePath } from "next/cache"
+import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-result"
+import { UserError } from "@/lib/errors/user-error"
+import { diffInspectionItems, hasInspectionItemChanges, validateInspectionItems } from "@/lib/inspection-items-diff"
 import { requireRole, getTenantId } from "@/lib/auth"
 import { checkDefectCodeReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
 import { type CreateMeasurementInput } from "./inspection-measurement.helpers"
@@ -508,6 +511,9 @@ export async function createInspectionSpec(
 export async function updateInspectionSpec(id: string, data: UpdateInspectionSpecInput) {
   await requireResourcePermission("INSPECTION_SPEC", "UPDATE")
   await requireRole("OPERATOR")
+  const ownerTenantId = await getTenantId()
+  const ownedSpec = await prisma.inspectionSpec.findFirst({ where: { id, tenantId: ownerTenantId }, select: { id: true } })
+  if (!ownedSpec) throw new UserError("검사표준을 찾을 수 없습니다.", "NOT_FOUND")
   await prisma.inspectionSpec.update({
     where: { id },
     data: {
@@ -537,42 +543,133 @@ export async function deleteInspectionSpec(id: string) {
  * 그렇지 않으면 과거 측정값이 스냅샷을 갖고 있어도 판정 기준이 되는 항목 자체가
  * 사라져 표시/추적이 불가능해진다. 항목을 바꿔야 하면 새 버전을 생성해야 한다.
  */
+type InspectionTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
+
+/**
+ * 검사항목을 순번 기준으로 비교해 반영한다(트랜잭션 안에서 호출).
+ * - 변경이 없으면 아무것도 건드리지 않는다(측정 이력이 있어도 저장 가능).
+ * - 측정 이력이 있는 검사표준에서 항목을 바꾸면 막는다(새 버전을 만들어야 한다).
+ * - 이력이 없으면 같은 순번의 행을 제자리에서 수정해 항목 ID(SPC 프로파일 연결)를 유지한다.
+ * - SPC 프로파일이 연결된 항목은 삭제할 수 없다.
+ */
+async function applyInspectionItems(tx: InspectionTx, inspectionSpecId: string, items: UpsertInspectionItemInput[]) {
+  validateInspectionItems(items)
+  const existing = await tx.inspectionItem.findMany({ where: { inspectionSpecId }, orderBy: { seq: "asc" } })
+  const diff = diffInspectionItems(existing, items)
+  if (!hasInspectionItemChanges(diff)) return
+
+  const measuredCount = await tx.inspectionMeasurement.count({ where: { inspectionItem: { inspectionSpecId } } })
+  if (measuredCount > 0) {
+    throw new UserError("이 검사표준은 이미 측정 이력이 있어 검사항목을 수정할 수 없습니다. 새 버전을 생성해 주세요.", "SPEC_HAS_MEASUREMENTS")
+  }
+  if (diff.toDelete.length > 0) {
+    const spc = await tx.spcProfile.count({ where: { inspectionItemId: { in: diff.toDelete.map((d) => d.id) } } })
+    if (spc > 0) {
+      throw new UserError("SPC 관리도가 연결된 검사항목은 삭제할 수 없습니다. 먼저 SPC 설정을 정리해 주세요.", "ITEM_HAS_SPC")
+    }
+    await tx.inspectionItem.deleteMany({ where: { id: { in: diff.toDelete.map((d) => d.id) } } })
+  }
+  for (const { existing: row, next } of diff.toUpdate) {
+    await tx.inspectionItem.update({
+      where: { id: row.id },
+      data: {
+        name: next.name.trim(),
+        inputType: next.inputType,
+        lowerLimit: next.lowerLimit ?? null,
+        upperLimit: next.upperLimit ?? null,
+        unit: (next.unit ?? "").trim() || null,
+      },
+    })
+  }
+  if (diff.toCreate.length > 0) {
+    await tx.inspectionItem.createMany({
+      data: diff.toCreate.map((item) => ({
+        inspectionSpecId,
+        seq: item.seq,
+        name: item.name.trim(),
+        inputType: item.inputType,
+        lowerLimit: item.lowerLimit ?? null,
+        upperLimit: item.upperLimit ?? null,
+        unit: (item.unit ?? "").trim() || null,
+      })),
+    })
+  }
+}
+
 export async function upsertInspectionItems(
   inspectionSpecId: string,
   items: UpsertInspectionItemInput[]
 ) {
   await requireResourcePermission("INSPECTION_SPEC", "UPDATE")
   await requireRole("OPERATOR")
+  const tenantId = await getTenantId()
+  const owned = await prisma.inspectionSpec.findFirst({ where: { id: inspectionSpecId, tenantId }, select: { id: true } })
+  if (!owned) throw new UserError("검사표준을 찾을 수 없습니다.", "NOT_FOUND")
 
-  await prisma.$transaction(async (tx) => {
-    const measuredCount = await tx.inspectionMeasurement.count({
-      where: { inspectionItem: { inspectionSpecId } },
-    })
-    if (measuredCount > 0) {
-      throw new Error(
-        "이 검사표준은 이미 측정 이력이 있어 검사항목을 수정할 수 없습니다. 새 버전을 생성해 주세요."
-      )
-    }
-
-    await tx.inspectionItem.deleteMany({ where: { inspectionSpecId } })
-
-    if (items.length > 0) {
-      await tx.inspectionItem.createMany({
-        data: items.map((item) => ({
-          inspectionSpecId,
-          seq: item.seq,
-          name: item.name,
-          inputType: item.inputType,
-          lowerLimit: item.lowerLimit ?? null,
-          upperLimit: item.upperLimit ?? null,
-          unit: item.unit ?? null,
-        })),
-      })
-    }
-  })
+  await prisma.$transaction((tx) => applyInspectionItems(tx, inspectionSpecId, items))
 
   revalidatePath("/app/mes/measurement")
   revalidatePath("/app/mes/master/inspection-standards")
+}
+
+/**
+ * 검사표준(헤더)과 검사항목을 한 트랜잭션으로 저장한다(A-11).
+ * 예전에는 헤더 저장 후 항목 저장이 별도 호출이라, 항목 저장이 실패하면 헤더만 바뀐 채로 남았다.
+ */
+export async function saveInspectionSpecWithItems(
+  params: {
+    id?: string
+    spec: CreateInspectionSpecInput
+    items: UpsertInspectionItemInput[]
+  },
+  _tenantId?: string
+): Promise<ActionResult<{ id: string }>> {
+  try {
+    await requireResourcePermission("INSPECTION_SPEC", params.id ? "UPDATE" : "CREATE")
+    await requireRole("OPERATOR")
+    const tenantId = await getTenantId()
+    const { spec, items } = params
+    if (!spec.version || !spec.version.trim()) throw new UserError("검사표준 버전을 입력해 주세요.", "SPEC_VERSION_REQUIRED")
+    validateInspectionItems(items)
+
+    const savedId = await prisma.$transaction(async (tx) => {
+      if (params.id) {
+        const owned = await tx.inspectionSpec.findFirst({ where: { id: params.id, tenantId } })
+        if (!owned) throw new UserError("검사표준을 찾을 수 없습니다.", "NOT_FOUND")
+        if (spec.version !== owned.version) {
+          const dup = await tx.inspectionSpec.findFirst({
+            where: { tenantId, itemId: owned.itemId, routingOperationId: owned.routingOperationId, version: spec.version, id: { not: owned.id } },
+            select: { id: true },
+          })
+          if (dup) throw new UserError("같은 품목·공정·버전의 검사표준이 이미 있습니다.", "SPEC_DUPLICATE")
+        }
+        await tx.inspectionSpec.update({ where: { id: owned.id }, data: { version: spec.version, status: spec.status } })
+        await applyInspectionItems(tx, owned.id, items)
+        return owned.id
+      }
+      const [item, operation] = await Promise.all([
+        tx.item.findFirst({ where: { id: spec.itemId, tenantId }, select: { id: true } }),
+        tx.routingOperation.findFirst({ where: { id: spec.routingOperationId, routing: { tenantId } }, select: { id: true } }),
+      ])
+      if (!item || !operation) throw new UserError("품목 또는 공정을 찾을 수 없습니다.", "SPEC_REF_NOT_FOUND")
+      const dup = await tx.inspectionSpec.findFirst({
+        where: { tenantId, itemId: spec.itemId, routingOperationId: spec.routingOperationId, version: spec.version },
+        select: { id: true },
+      })
+      if (dup) throw new UserError("같은 품목·공정·버전의 검사표준이 이미 있습니다.", "SPEC_DUPLICATE")
+      const created = await tx.inspectionSpec.create({
+        data: { tenantId, itemId: spec.itemId, routingOperationId: spec.routingOperationId, version: spec.version, status: spec.status },
+      })
+      await applyInspectionItems(tx, created.id, items)
+      return created.id
+    })
+
+    revalidatePath("/app/mes/measurement")
+    revalidatePath("/app/mes/master/inspection-standards")
+    return actionOk({ id: savedId })
+  } catch (error) {
+    return actionError(error, "검사표준을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", "saveInspectionSpecWithItems")
+  }
 }
 
 export async function deleteInspectionItem(id: string) {

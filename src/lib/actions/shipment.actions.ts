@@ -483,12 +483,17 @@ export async function createShipment(
       throw new Error("선택한 창고를 사용할 수 없습니다.")
     }
 
+    // 수주 취소와 출하 등록이 동시에 일어나지 않도록 수주 행을 먼저 잠근다(취소 쪽도 같은 순서).
+    await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${data.salesOrderId} AND "tenantId" = ${tenantId} FOR UPDATE`
     const salesOrder = await tx.salesOrder.findFirst({
       where: { id: data.salesOrderId, tenantId },
-      select: { id: true, siteId: true },
+      select: { id: true, siteId: true, status: true },
     })
     if (!salesOrder) {
       throw new Error("수주를 찾을 수 없습니다.")
+    }
+    if (!["CONFIRMED", "IN_PRODUCTION", "PARTIAL_SHIPPED"].includes(salesOrder.status)) {
+      throw new Error("확정된 수주만 출하를 등록할 수 있습니다. 취소·종결·작성중 수주는 출하할 수 없습니다.")
     }
 
     const salesOrderItemIds = Array.from(

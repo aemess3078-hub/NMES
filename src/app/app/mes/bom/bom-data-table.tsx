@@ -77,7 +77,11 @@ export function BomDataTable({
   const handleDelete = async (bom: BOMWithDetails) => {
     if (!confirm(`'${bom.item.name} (v${bom.version})' BOM을 삭제하시겠습니까?`)) return
     try {
-      await deleteBom(bom.id)
+      const result = await deleteBom(bom.id)
+      if (!result.success) {
+        alert(result.error)
+        return
+      }
       router.refresh()
     } catch (error) {
       console.error("삭제 실패:", error)

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache"
 import { getCurrentUser, requireRole, type CurrentUser } from "@/lib/auth"
 import { isMissingDbObjectError } from "@/lib/db/prisma-error"
 import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { demoteOtherDefaultBoms, lockBomItem, resolveEcnTargetBom } from "@/lib/bom-default-guard"
 
 export type ECNDetail = {
   id: string
@@ -136,7 +137,7 @@ export async function getItemsForECN(tenantId: string) {
 
 export async function getCurrentBOM(itemId: string) {
   await requireResourceReadAccess("ECN")
-  return prisma.bOM.findFirst({
+  const candidates = await prisma.bOM.findMany({
     where: { itemId, status: "ACTIVE" },
     include: {
       bomItems: {
@@ -144,7 +145,10 @@ export async function getCurrentBOM(itemId: string) {
         orderBy: { seq: "asc" },
       },
     },
+    orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
   })
+  // 기본 BOM 이 여러 개인 기존 데이터는 자동 수정하지 않는다. 화면 참고용은 기본 BOM 우선으로 첫 건을 보여준다.
+  return candidates[0] ?? null
 }
 
 export async function getCurrentRouting(itemId: string) {
@@ -354,14 +358,19 @@ async function implementECNLegacy(id: string) {
 
   await prisma.$transaction(async (tx) => {
     if (ecn.changeType === "BOM" || ecn.changeType === "BOTH") {
-      const currentBOM = await tx.bOM.findFirst({
-        where: { itemId: ecn.targetItemId, status: "ACTIVE" },
+      await lockBomItem(tx, ecn.tenantId, ecn.targetItemId)
+      const activeBoms = await tx.bOM.findMany({
+        where: { tenantId: ecn.tenantId, itemId: ecn.targetItemId, status: "ACTIVE" },
         include: { bomItems: true },
       })
+      const currentBOM = resolveEcnTargetBom(activeBoms)
       if (currentBOM) {
-        await tx.bOM.update({ where: { id: currentBOM.id }, data: { status: "INACTIVE" } })
+        await tx.bOM.update({ where: { id: currentBOM.id }, data: { status: "INACTIVE", isDefault: false } })
         const versionNum = parseFloat(currentBOM.version) || 1
-        const newVersion = (versionNum + 1).toFixed(1)
+        let candidate = versionNum + 1
+        const taken = new Set((await tx.bOM.findMany({ where: { tenantId: ecn.tenantId, itemId: ecn.targetItemId }, select: { version: true } })).map((b) => b.version))
+        while (taken.has(candidate.toFixed(1))) candidate += 1
+        const newVersion = candidate.toFixed(1)
 
         const afterValueDetails = ecn.details.filter(
           (d) => d.changeTarget === "BOM_ITEM" && d.afterValue
@@ -383,7 +392,7 @@ async function implementECNLegacy(id: string) {
           }))
         }
 
-        await tx.bOM.create({
+        const createdBom = await tx.bOM.create({
           data: {
             tenantId: ecn.tenantId,
             itemId: ecn.targetItemId,
@@ -393,6 +402,7 @@ async function implementECNLegacy(id: string) {
             bomItems: { create: newBomItems },
           },
         })
+        await demoteOtherDefaultBoms(tx, ecn.tenantId, ecn.targetItemId, createdBom.id)
       }
     }
 

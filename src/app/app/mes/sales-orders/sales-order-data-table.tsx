@@ -66,15 +66,19 @@ export function SalesOrderDataTable({
     const order = data.find((d) => d.id === id)
     if (!order) return
 
-    if (order.status !== "DRAFT") {
-      alert("DRAFT 상태인 수주만 삭제할 수 있습니다.")
+    if (order.status !== "DRAFT" && order.status !== "CONFIRMED" && order.status !== "CANCELLED") {
+      alert("생산·출하가 진행된 수주는 삭제할 수 없습니다. 취소 처리를 이용해 주세요.")
       return
     }
 
     if (!confirm(`'${order.orderNo}' 수주를 삭제하시겠습니까?`)) return
 
     try {
-      await deleteSalesOrder(id)
+      const result = await deleteSalesOrder(id)
+      if (!result.success) {
+        alert(result.error)
+        return
+      }
       router.refresh()
     } catch (error) {
       console.error("삭제 실패:", error)

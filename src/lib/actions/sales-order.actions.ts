@@ -9,6 +9,10 @@ import { hasResourcePermission, getCurrentPermissionSnapshot, requireResourcePer
 import { buildAuditChanges, recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
 import { getSalesOrderProgressForTenant } from "@/lib/sales-order-progress.server"
+import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-result"
+import { UserError } from "@/lib/errors/user-error"
+import { assertDeletable, assertManualStatusChange, isTerminalStatus, SALES_ORDER_STATUS_LABEL } from "@/lib/sales-order-status"
+import { loadSalesOrderFollowUps } from "@/lib/sales-order-followups.server"
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
@@ -201,7 +205,17 @@ export type UpdateSalesOrderInput = {
   items?: CreateSalesOrderItemInput[]
 }
 
-export async function updateSalesOrder(id: string, data: UpdateSalesOrderInput) {
+export async function updateSalesOrder(id: string, data: UpdateSalesOrderInput): Promise<ActionResult> {
+  try {
+    await requireResourcePermission("SALES_ORDER", "UPDATE")
+    await updateSalesOrderImpl(id, data)
+    return actionOk()
+  } catch (error) {
+    return actionError(error, "수주를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.", "updateSalesOrder")
+  }
+}
+
+async function updateSalesOrderImpl(id: string, data: UpdateSalesOrderInput) {
   await requireResourcePermission("SALES_ORDER", "UPDATE")
   const actor = await requireRole("OPERATOR")
   const current = await prisma.salesOrder.findUniqueOrThrow({
@@ -209,9 +223,20 @@ export async function updateSalesOrder(id: string, data: UpdateSalesOrderInput) 
     include: { items: true },
   })
   if (current.tenantId !== actor.tenantId) throw new Error("FORBIDDEN")
+  if (isTerminalStatus(current.status) && (data.status === undefined || data.status === current.status)) {
+    throw new UserError(`'${SALES_ORDER_STATUS_LABEL[current.status]}' 상태의 수주는 수정할 수 없습니다.`, "SO_TERMINAL")
+  }
   const canEditItems = current.status === "DRAFT"
 
   await prisma.$transaction(async (tx) => {
+    // 수주 행을 잠그고 후속 문서·상태를 다시 확인한다(생산의뢰·출하와 동시에 취소되는 경합 방지).
+    await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${id} FOR UPDATE`
+    const locked = await tx.salesOrder.findUnique({ where: { id }, select: { status: true } })
+    if (!locked) throw new UserError("수주를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "NOT_FOUND")
+    if (locked.status !== current.status) throw new UserError("수주 상태가 다른 사용자에 의해 변경되었습니다. 새로고침 후 다시 시도해 주세요.", "SO_STATE_CHANGED")
+    if (data.status !== undefined && data.status !== current.status) {
+      assertManualStatusChange(current.status, data.status, await loadSalesOrderFollowUps(tx, current.tenantId, id))
+    }
     if (canEditItems && data.items) {
       await tx.salesOrderItem.deleteMany({ where: { salesOrderId: id } })
     }
@@ -270,7 +295,17 @@ export async function updateSalesOrder(id: string, data: UpdateSalesOrderInput) 
   revalidatePath("/app/mes/sales-orders")
 }
 
-export async function deleteSalesOrder(id: string) {
+export async function deleteSalesOrder(id: string): Promise<ActionResult> {
+  try {
+    await requireResourcePermission("SALES_ORDER", "DELETE")
+    await deleteSalesOrderImpl(id)
+    return actionOk()
+  } catch (error) {
+    return actionError(error, "수주를 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.", "deleteSalesOrder")
+  }
+}
+
+async function deleteSalesOrderImpl(id: string) {
   await requireResourcePermission("SALES_ORDER", "DELETE")
   const actor = await requireRole("OPERATOR")
   const order = await prisma.salesOrder.findUniqueOrThrow({
@@ -278,19 +313,11 @@ export async function deleteSalesOrder(id: string) {
     include: { items: true },
   })
   if (order.tenantId !== actor.tenantId) throw new Error("FORBIDDEN")
-  if (order.status !== "DRAFT") {
-    throw new Error("DRAFT 상태인 수주만 삭제할 수 있습니다.")
-  }
-  // PR #52A에서 ProjectOrderPrice.salesOrderId → SalesOrder FK가 ON DELETE RESTRICT로
-  // 추가된다. 참조가 있으면 Header 삭제만 FK 오류로 실패해, 아이템은 이미 지워졌는데
-  // Header는 남는 partial delete가 될 수 있다. 그래서 (1) 사전에 참조를 확인해 사용자
-  // 친화적으로 차단하고, (2) 아이템/Header 삭제를 하나의 트랜잭션으로 묶어 향후 다른
-  // FK 제약으로 Header 삭제가 실패해도 아이템 삭제까지 함께 롤백되게 한다.
-  const priceRefCount = await prisma.projectOrderPrice.count({ where: { salesOrderId: id } })
-  if (priceRefCount > 0) {
-    throw new Error("프로젝트 단가정보에서 사용 중인 수주는 삭제할 수 없습니다.")
-  }
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "SalesOrder" WHERE "id" = ${id} FOR UPDATE`
+    const lockedOrder = await tx.salesOrder.findUnique({ where: { id }, select: { status: true } })
+    if (!lockedOrder) throw new UserError("수주를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "NOT_FOUND")
+    assertDeletable(lockedOrder.status, await loadSalesOrderFollowUps(tx, order.tenantId, id))
     await tx.salesOrderItem.deleteMany({ where: { salesOrderId: id } })
     await tx.salesOrder.delete({ where: { id } })
     await recordAuditLog(tx, {
