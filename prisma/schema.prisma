@@ -1012,10 +1012,10 @@ model EquipmentUsageHistory {
 
   tenant             Tenant              @relation(fields: [tenantId], references: [id])
   equipment          Equipment           @relation(fields: [equipmentId], references: [id])
-  item               Item?               @relation(fields: [itemId], references: [id])
-  workOrderOperation WorkOrderOperation? @relation(fields: [workOrderOperationId], references: [id])
+  item               Item?               @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  workOrderOperation WorkOrderOperation? @relation(fields: [workOrderOperationId], references: [id], onDelete: Restrict)
   productionResult   ProductionResult?   @relation(fields: [productionResultId], references: [id], onDelete: SetNull)
-  operator           Profile?            @relation("EquipmentUsageOperator", fields: [operatorId], references: [id])
+  operator           Profile?            @relation("EquipmentUsageOperator", fields: [operatorId], references: [id], onDelete: Restrict)
   createdBy          Profile             @relation("EquipmentUsageCreator", fields: [createdById], references: [id])
 
   @@index([tenantId])
@@ -1864,7 +1864,7 @@ model QualityInspection {
   workOrderOperation WorkOrderOperation @relation(fields: [workOrderOperationId], references: [id])
   inspectionSpec     InspectionSpec     @relation(fields: [inspectionSpecId], references: [id])
   inspector          Profile            @relation(fields: [inspectorId], references: [id])
-  lot                Lot?               @relation(fields: [lotId], references: [id])
+  lot                Lot?               @relation(fields: [lotId], references: [id], onDelete: Restrict)
 
   defectRecords DefectRecord[]
   measurements  InspectionMeasurement[]
@@ -2043,7 +2043,7 @@ model DefectCorrectiveAction {
 
   tenant       Tenant       @relation(fields: [tenantId], references: [id])
   defectRecord DefectRecord @relation(fields: [defectRecordId], references: [id])
-  assignee     Profile?     @relation("DefectCorrectiveActionAssignee", fields: [assigneeId], references: [id])
+  assignee     Profile?     @relation("DefectCorrectiveActionAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   createdBy    Profile      @relation("DefectCorrectiveActionCreator", fields: [createdById], references: [id])
   updatedBy    Profile      @relation("DefectCorrectiveActionUpdater", fields: [updatedById], references: [id])
 
@@ -2108,8 +2108,8 @@ model DefectRecurrencePrevention {
 
   tenant       Tenant       @relation(fields: [tenantId], references: [id])
   defectRecord DefectRecord @relation(fields: [defectRecordId], references: [id])
-  assignee     Profile?     @relation("DefectRecurrencePreventionAssignee", fields: [assigneeId], references: [id])
-  verifier     Profile?     @relation("DefectRecurrencePreventionVerifier", fields: [verifierId], references: [id])
+  assignee     Profile?     @relation("DefectRecurrencePreventionAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  verifier     Profile?     @relation("DefectRecurrencePreventionVerifier", fields: [verifierId], references: [id], onDelete: Restrict)
   createdBy    Profile      @relation("DefectRecurrencePreventionCreator", fields: [createdById], references: [id])
   updatedBy    Profile      @relation("DefectRecurrencePreventionUpdater", fields: [updatedById], references: [id])
 
@@ -2625,7 +2625,7 @@ model PurchaseOrderItem {
 
   purchaseOrder         PurchaseOrder          @relation(fields: [purchaseOrderId], references: [id])
   item                  Item                   @relation("ItemPurchaseOrderItems", fields: [itemId], references: [id])
-  workOrderOperation    WorkOrderOperation?    @relation("OutsourcingOperationPurchaseItems", fields: [workOrderOperationId], references: [id])
+  workOrderOperation    WorkOrderOperation?    @relation("OutsourcingOperationPurchaseItems", fields: [workOrderOperationId], references: [id], onDelete: Restrict)
   receivingInspections  ReceivingInspection[]
   lotNumberReservations LotNumberReservation[]
   materialReturnItems   MaterialReturnItem[]
