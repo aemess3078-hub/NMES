@@ -69,14 +69,14 @@ export function ItemDataTable({ items, categories, itemGroups, warehouses, tenan
   const handleDelete = async (item: ItemWithDetails) => {
     if (!confirm(`'${item.name}' 품목을 삭제하시겠습니까?\n\n삭제 후 복구할 수 없습니다.`)) return
     try {
-      await deleteItem(item.id)
-      router.refresh()
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : ""
-      if (msg.startsWith("ITEM_IN_USE:")) {
-        const detail = msg.replace("ITEM_IN_USE:", "")
+      const result = await deleteItem(item.id)
+      if (result.success) {
+        router.refresh()
+        return
+      }
+      if (result.inUse && result.detail) {
         const deactivate = confirm(
-          `이 품목은 다음 데이터에서 사용 중이므로 삭제할 수 없습니다.\n\n${detail}\n\n비활성 처리하시겠습니까? (데이터는 유지됩니다)`
+          `이 품목은 다음 데이터에서 사용 중이므로 삭제할 수 없습니다.\n\n${result.detail}\n\n비활성 처리하시겠습니까? (데이터는 유지됩니다)`
         )
         if (deactivate) {
           try {
@@ -86,10 +86,12 @@ export function ItemDataTable({ items, categories, itemGroups, warehouses, tenan
             alert("비활성 처리에 실패했습니다.")
           }
         }
-      } else {
-        alert("삭제에 실패했습니다. 잠시 후 다시 시도해주세요.")
-        console.error("삭제 실패:", error)
+        return
       }
+      alert(result.error)
+    } catch (error) {
+      alert("삭제에 실패했습니다. 잠시 후 다시 시도해주세요.")
+      console.error("삭제 실패:", error)
     }
   }
 

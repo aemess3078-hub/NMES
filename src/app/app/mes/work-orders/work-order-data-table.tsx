@@ -269,7 +269,11 @@ export function WorkOrderDataTable({
     if (!confirm(`'${workOrder.orderNo}' 작업지시를 삭제하시겠습니까?`)) return
 
     try {
-      await deleteWorkOrder(workOrder.id)
+      const result = await deleteWorkOrder(workOrder.id)
+      if (!result.success) {
+        alert(result.error)
+        return
+      }
       router.refresh()
     } catch (error) {
       console.error("삭제 실패:", error)

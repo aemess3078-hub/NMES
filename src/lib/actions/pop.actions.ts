@@ -32,7 +32,7 @@ import {
   recordSelfInspectionDefects,
   type SelfInspectionDefectDetail,
 } from "@/lib/actions/self-inspection.helpers"
-import { syncProductionPlanStatusForWorkOrder } from "@/lib/actions/production-plan.actions"
+import { syncProductionPlanStatusForWorkOrder } from "@/lib/production-plan-sync"
 import {
   assertDirectOperationStatusRequestAllowed,
   assertOperationResultAllowed,

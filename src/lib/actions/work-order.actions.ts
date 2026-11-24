@@ -5,12 +5,13 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { generateCnsManufacturingNo } from "@/lib/lot-numbering/lot-number-generator"
 import type { CnsItemRuleContext } from "@/lib/lot-numbering/lot-rule-resolver"
 import { WorkOrderStatus, OperationStatus, Prisma } from "@prisma/client"
+import { actionError } from "@/lib/errors/action-result"
 import { revalidatePath } from "next/cache"
 import { computeWipReceiptStatus } from "./wip-receipt.helpers"
 import {
   syncProductionPlanStatusForWorkOrder,
   syncProductionPlanStatusFromWorkOrders,
-} from "@/lib/actions/production-plan.actions"
+} from "@/lib/production-plan-sync"
 import { validateRoutingForItem } from "@/lib/actions/routing.actions"
 import {
   assertProductionPlanItemCapacity,
@@ -1179,50 +1180,75 @@ export async function releaseWorkOrder(id: string): Promise<{ success: boolean; 
   }
 }
 
-export async function deleteWorkOrder(id: string) {
-  await requireResourcePermission("WORK_ORDER", "DELETE")
-  const user = await requireRole("OPERATOR")
-  const existing = await prisma.workOrder.findFirst({
-    where: { id, tenantId: user.tenantId },
-    select: {
-      status: true,
-      tenantId: true,
-      productionPlanItem: { select: { planId: true } },
-    },
-  })
+export type DeleteWorkOrderResult = { success: true } | { success: false; error: string }
 
-  if (!existing) {
-    throw new Error("작업지시를 찾을 수 없습니다.")
-  }
-
-  const allowedStatuses: WorkOrderStatus[] = ["DRAFT", "RELEASED"]
-  if (!allowedStatuses.includes(existing.status)) {
-    throw new Error(
-      `'${existing.status}' 상태의 작업지시는 삭제할 수 없습니다. DRAFT 또는 RELEASED 상태만 삭제 가능합니다.`
-    )
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.workOrderOperation.deleteMany({ where: { workOrderId: id } })
-    await tx.workOrder.delete({ where: { id } })
-    if (existing.productionPlanItem?.planId) {
-      await syncProductionPlanStatusFromWorkOrders(
-        tx,
-        existing.productionPlanItem.planId,
-        existing.tenantId
-      )
-    }
-    await recordAuditLog(tx, {
-      tenantId: existing.tenantId,
-      actor: user,
-      entityType: "WorkOrder",
-      entityId: id,
-      action: "DELETE",
-      beforeData: existing,
-      menuName: "작업지시",
+export async function deleteWorkOrder(id: string): Promise<DeleteWorkOrderResult> {
+  try {
+    await requireResourcePermission("WORK_ORDER", "DELETE")
+    const user = await requireRole("OPERATOR")
+    const existing = await prisma.workOrder.findFirst({
+      where: { id, tenantId: user.tenantId },
+      select: {
+        status: true,
+        tenantId: true,
+        productionPlanItem: { select: { planId: true } },
+      },
     })
-  })
+
+    if (!existing) {
+      return { success: false, error: "작업지시를 찾을 수 없습니다." }
+    }
+
+    const allowedStatuses: WorkOrderStatus[] = ["DRAFT", "RELEASED"]
+    if (!allowedStatuses.includes(existing.status)) {
+      return {
+        success: false,
+        error: `'${existing.status}' 상태의 작업지시는 삭제할 수 없습니다. DRAFT 또는 RELEASED 상태만 삭제 가능합니다.`,
+      }
+    }
+
+    // A-26: 공정(WorkOrderOperation)을 RESTRICT 로 참조하는 데이터(설비 사용이력·외주발주 품목)가 있으면
+    // FK 오류(P2003)가 나기 전에 사유를 안내한다.
+    const [usageHistories, outsourceItems] = await Promise.all([
+      prisma.equipmentUsageHistory.count({ where: { workOrderOperation: { workOrderId: id } } }),
+      prisma.purchaseOrderItem.count({ where: { workOrderOperation: { workOrderId: id } } }),
+    ])
+    if (usageHistories > 0 || outsourceItems > 0) {
+      const parts = [
+        usageHistories > 0 ? `설비 사용이력 ${usageHistories}건` : null,
+        outsourceItems > 0 ? `외주발주 품목 ${outsourceItems}건` : null,
+      ].filter(Boolean)
+      return { success: false, error: `연결된 이력이 있어 삭제할 수 없습니다: ${parts.join(", ")}` }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.workOrderOperation.deleteMany({ where: { workOrderId: id } })
+      await tx.workOrder.delete({ where: { id } })
+      if (existing.productionPlanItem?.planId) {
+        await syncProductionPlanStatusFromWorkOrders(
+          tx,
+          existing.productionPlanItem.planId,
+          existing.tenantId
+        )
+      }
+      await recordAuditLog(tx, {
+        tenantId: existing.tenantId,
+        actor: user,
+        entityType: "WorkOrder",
+        entityId: id,
+        action: "DELETE",
+        beforeData: existing,
+        menuName: "작업지시",
+      })
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return { success: false, error: "연결된 이력이 있어 삭제할 수 없습니다." }
+    }
+    return actionError(error, "작업지시를 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.", "deleteWorkOrder")
+  }
 
   revalidatePath("/app/mes/work-orders")
   revalidatePath("/app/mes/production-plan")
+  return { success: true }
 }

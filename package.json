@@ -70,7 +70,8 @@
     "test:ai-api-authorization": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-ai-api-authorization.ts",
     "test:numbering-rule-management": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-numbering-rule-management.ts",
     "test:login-lockout": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-login-lockout.ts",
-    "test:receiving-integrity": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-receiving-integrity.ts"
+    "test:receiving-integrity": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-receiving-integrity.ts",
+    "test:reference-delete-checks": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-reference-delete-checks.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

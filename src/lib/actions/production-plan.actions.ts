@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache"
 import { getAvailableRoutingsForItem, validateRoutingForItem } from "@/lib/actions/routing.actions"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
 import { reconcileProductionPlanItems } from "@/lib/production-plan-item-reconciliation"
-import { evaluateProductionPlanWorkOrderCompletion } from "@/lib/production-plan-workorder-integrity"
+import { syncProductionPlanStatusFromWorkOrders, syncProductionPlanStatusForWorkOrder } from "@/lib/production-plan-sync"
 import { buildAuditChanges, recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
 import { cancelProductionPlanForTenant } from "@/lib/production-plan-cancel.server"
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
@@ -77,78 +77,6 @@ export type CreatePlanInput = {
   status: PlanStatus
   note?: string | null
   items: PlanItemInput[]
-}
-
-type ProductionPlanSyncTx = Prisma.TransactionClient
-
-const FINAL_PLAN_STATUSES: PlanStatus[] = ["COMPLETED", "CANCELLED"]
-
-export async function syncProductionPlanStatusFromWorkOrders(
-  tx: ProductionPlanSyncTx,
-  productionPlanId: string,
-  tenantId?: string
-) {
-  const plan = await tx.productionPlan.findFirst({
-    where: {
-      id: productionPlanId,
-      ...(tenantId ? { tenantId } : {}),
-    },
-    select: {
-      id: true,
-      status: true,
-      items: {
-        select: {
-          id: true,
-          plannedQty: true,
-          workOrders: {
-            select: { id: true, status: true, plannedQty: true },
-          },
-        },
-      },
-    },
-  })
-
-  if (!plan || FINAL_PLAN_STATUSES.includes(plan.status)) return
-
-  const completion = evaluateProductionPlanWorkOrderCompletion(plan.items)
-
-  if (completion.shouldComplete && ["CONFIRMED", "IN_PROGRESS"].includes(plan.status)) {
-    await tx.productionPlan.update({
-      where: { id: plan.id },
-      data: { status: "COMPLETED" },
-    })
-    return
-  }
-
-  if (completion.hasEffectiveWorkOrders && plan.status === "CONFIRMED") {
-    await tx.productionPlan.update({
-      where: { id: plan.id },
-      data: { status: "IN_PROGRESS" },
-    })
-  }
-}
-
-export async function syncProductionPlanStatusForWorkOrder(
-  tx: ProductionPlanSyncTx,
-  workOrderId: string,
-  tenantId?: string
-) {
-  const workOrder = await tx.workOrder.findFirst({
-    where: {
-      id: workOrderId,
-      ...(tenantId ? { tenantId } : {}),
-    },
-    select: {
-      productionPlanItem: {
-        select: { planId: true },
-      },
-    },
-  })
-
-  const productionPlanId = workOrder?.productionPlanItem?.planId
-  if (!productionPlanId) return
-
-  await syncProductionPlanStatusFromWorkOrders(tx, productionPlanId, tenantId)
 }
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
