@@ -145,3 +145,21 @@ export async function lockWorkOrderOperationForUpdate(
     FOR UPDATE
   `
 }
+
+/**
+ * LOT 행 공유 잠금(FOR SHARE) — 출고 확정 동안 LOT 상태 변경(격리·보류 등)이 끼어들지 못하게 한다.
+ * 공유 잠금끼리는 충돌하지 않아 동시 출고는 서로 막지 않는다. 항상 LOT ID 오름차순으로 잡는다.
+ */
+export async function lockLotForShare(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  lotId: string
+): Promise<void> {
+  await tx.$queryRaw`
+    SELECT id
+    FROM "Lot"
+    WHERE id = ${lotId}
+      AND "tenantId" = ${tenantId}
+    FOR SHARE
+  `
+}

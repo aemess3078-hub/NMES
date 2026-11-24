@@ -10,6 +10,30 @@ import {
   withQuantityTransactionRetry,
 } from "@/lib/quantity-concurrency"
 import { recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
+import { Prisma } from "@prisma/client"
+import { randomUUID } from "node:crypto"
+import { toUserMessage } from "@/lib/errors/user-error"
+import { lockLotForShare } from "@/lib/quantity-concurrency"
+import {
+  ISSUE_REQUEST_CONFLICT_MESSAGE,
+  ISSUE_REQUEST_ID_INVALID_MESSAGE,
+  ISSUE_REQUEST_TX_NO_CONFLICT_MESSAGE,
+  findIssueQuantityViolation,
+  hashIssueRequest,
+  isValidIssueRequestId,
+  issueQuantityViolationMessage,
+  issueRequestTxNo,
+  issueRequestTxPrefix,
+  issueTxNote,
+  issueTxNoteHasHash,
+  netIssuedScaledByItem,
+  requiredScaledByItem,
+  toScaledQuantity as toScaledIssueQty,
+  type NormalizedIssueLine,
+} from "@/lib/material-issue/issue-quantity"
+import { evaluateLotIssueEligibility, lotIssueBlockedMessage } from "@/lib/material-issue/lot-eligibility"
+import { lockInventoryBalancesForUpdate } from "@/lib/quantity-concurrency"
+import { formatScaledQty } from "@/lib/quantity-scale"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -53,17 +77,15 @@ export type WarehouseStockOption = {
   itemStocks: Record<string, number>   // itemId → qtyAvailable
 }
 
-function generateMaterialIssueTxNo(index: number): string {
-  const now = new Date()
-  const yyyymmdd = now.toISOString().slice(0, 10).replace(/-/g, "")
-  const hhmmssSSS = now.toISOString().slice(11, 23).replace(/[:.]/g, "")
-  const random = Math.floor(Math.random() * 10000).toString().padStart(4, "0")
-  return `ISS-${yyyymmdd}-${hhmmssSSS}-${String(index + 1).padStart(3, "0")}-${random}`
-}
-
 export type IssueMaterialInput = {
   workOrderId: string
   siteId: string
+  /**
+   * 멱등 키(영숫자/하이픈/밑줄 16~128자, UUID 권장). 하나의 출고 작업은 재시도에도 같은 값을 보낸다.
+   * 같은 ID 의 재전송은 새 출고·재고 차감 없이 처음 결과를 돌려주고, 같은 ID 에 다른 내용이면 거부한다.
+   * 생략하면 호출마다 새 키로 처리되어 재전송 방어는 없고 필요량 초과 검증만 적용된다.
+   */
+  requestId?: string
   warehouseId?: string
   items: {
     itemId: string
@@ -221,7 +243,7 @@ export async function getLotStockByItems(
       qtyAvailable: { gt: 0 },
     },
     include: {
-      lot: { select: { id: true, lotNo: true } },
+      lot: { select: { id: true, lotNo: true, status: true, expiryDate: true } },
       item: { select: { uom: true } },
       warehouse: { select: { id: true, code: true, name: true } },
     },
@@ -231,6 +253,8 @@ export async function getLotStockByItems(
   const result: Record<string, LotStockOption[]> = {}
   for (const b of balances) {
     if (!b.lot || Number(b.qtyAvailable) <= 0) continue
+    // 격리·보류·소진·만료 LOT 와 유효기간이 지난 LOT 는 출고 선택 목록에 보이지 않는다(서버 출고 확정에서도 같은 규칙으로 거부).
+    if (!evaluateLotIssueEligibility(b.lot).eligible) continue
     if (!result[b.itemId]) result[b.itemId] = []
     result[b.itemId].push({
       lotId: b.lot.id,
@@ -259,6 +283,14 @@ export async function issueMaterialsForWorkOrder(
     return { ok: false, error: "출고 수량을 입력하세요." }
   if (activeItems.some((item) => !Number.isFinite(item.issueQty))) {
     return { ok: false, error: "출고 수량이 올바르지 않습니다." }
+  }
+  if (data.requestId !== undefined && !isValidIssueRequestId(data.requestId)) {
+    return { ok: false, error: ISSUE_REQUEST_ID_INVALID_MESSAGE }
+  }
+  const requestId = data.requestId ?? randomUUID()
+  // 같은 품목이 여러 줄로 중복되면 필요량 검증이 흐려지므로 한 줄로 합쳐 보내도록 거부한다(다중 LOT 는 lots 로 분할).
+  if (new Set(activeItems.map((item) => item.itemId)).size !== activeItems.length) {
+    return { ok: false, error: "같은 자재가 중복으로 입력되었습니다. 한 줄로 합치고 LOT 는 분할 출고로 지정해 주세요." }
   }
 
   // ── 다중 LOT 검증 (트랜잭션 전) ─────────────────────────────────────────────
@@ -322,10 +354,23 @@ export async function issueMaterialsForWorkOrder(
     }]
   })
 
+  // 수량은 소수점 6자리 정수로 환산해 정확히 비교한다(6자리 초과·0 이하는 거부)
+  for (const item of expandedItems) {
+    const scaled = toScaledIssueQty(item.issueQty)
+    if (scaled === null || scaled <= BigInt(0)) return { ok: false, error: "출고 수량이 올바르지 않습니다. (0보다 크고 소수점 6자리 이하)" }
+  }
+  const normalizedLines: NormalizedIssueLine[] = expandedItems.map((item) => ({
+    itemId: item.itemId,
+    warehouseId: item.warehouseId ?? data.warehouseId ?? null,
+    lotId: item.lotId,
+    qtyScaled: toScaledIssueQty(item.issueQty) as bigint,
+  }))
+  const requestHash = hashIssueRequest(data.workOrderId, normalizedLines)
+
   // LOT 관리 여부 일괄 조회 (트랜잭션 외부 — 읽기 전용)
   const uniqueItemIds = Array.from(new Set(expandedItems.map((i) => i.itemId)))
   const itemRecords = await prisma.item.findMany({
-    where: { id: { in: uniqueItemIds } },
+    where: { id: { in: uniqueItemIds }, tenantId },
     select: { id: true, code: true, uom: true, isLotTracked: true },
   })
   const itemMetaMap = new Map(itemRecords.map((r) => [r.id, r]))
@@ -340,6 +385,8 @@ export async function issueMaterialsForWorkOrder(
       itemId: true,
       plannedQty: true,
       manufacturingNo: true,
+      status: true,
+      bom: { select: { bomItems: { select: { componentItemId: true } } } },
       operations: {
         select: {
           id: true,
@@ -357,6 +404,30 @@ export async function issueMaterialsForWorkOrder(
   if (!workOrder || workOrder.tenantId !== tenantId) {
     return { ok: false, error: "작업지시를 찾을 수 없습니다." }
   }
+  if (workOrder.status !== "RELEASED" && workOrder.status !== "IN_PROGRESS") {
+    return { ok: false, error: "출고 가능한 상태(발행·진행중)의 작업지시가 아닙니다." }
+  }
+
+  // 이 작업지시에 출고할 수 있는 자재(BOM 구성품)인지 서버에서 확인한다. 대체자재(ItemSubstitute)는 기존과 같이 출고 로직에서 쓰지 않는다.
+  const bomComponentIds = new Set(workOrder.bom.bomItems.map((b) => b.componentItemId))
+  const notInBom = uniqueItemIds.filter((id) => !bomComponentIds.has(id))
+  if (notInBom.length > 0) {
+    const names = notInBom.map((id) => itemMetaMap.get(id)?.code ?? id).join(", ")
+    return { ok: false, error: `출고 불가: ${names} 품목은 이 작업지시의 BOM 구성품이 아닙니다.` }
+  }
+
+  // 자재예약 ID 가 이 작업지시·해당 품목의 예약인지 확인한다(없음/다른 작업지시/다른 품목은 같은 오류).
+  const reservationIds = Array.from(new Set(activeItems.map((i) => i.reservationId).filter((id): id is string => !!id)))
+  if (reservationIds.length > 0) {
+    const reservations = await prisma.materialReservation.findMany({ where: { id: { in: reservationIds } }, select: { id: true, workOrderId: true, itemId: true } })
+    const reservationMap = new Map(reservations.map((r) => [r.id, r]))
+    const invalid = activeItems.some((i) => {
+      if (!i.reservationId) return false
+      const r = reservationMap.get(i.reservationId)
+      return !r || r.workOrderId !== data.workOrderId || r.itemId !== i.itemId
+    })
+    if (invalid) return { ok: false, error: "자재예약 정보가 이 작업지시·품목과 일치하지 않습니다. 화면을 새로고침한 뒤 다시 시도해 주세요." }
+  }
 
   const firstOperation = workOrder?.operations[0] ?? null
   if (workOrder && !firstOperation) {
@@ -367,11 +438,69 @@ export async function issueMaterialsForWorkOrder(
 
   // txNo 사전 생성 (트랜잭션 외부) — count 기반 채번은 동시요청에서 unique 충돌이 쉬워
   // timestamp + random suffix를 사용한다. 업무 정합성은 아래 transaction이 보장한다.
-  const txNos = expandedItems.map((_, index) => generateMaterialIssueTxNo(index))
+  // 요청 ID 를 결정적으로 넣는다((tenantId, txNo) 고유 제약이 같은 요청의 이중 처리를 DB 에서도 막는다).
+  const txNos = expandedItems.map((_, index) => issueRequestTxNo(requestId, index))
+  let replayed = false
 
   try {
     await withQuantityTransactionRetry(() => prisma.$transaction(async (tx) => {
+      replayed = false
       await lockWorkOrderForUpdate(tx, tenantId, data.workOrderId)
+
+      // ── 멱등성: 같은 요청 ID 가 이미 처리됐는지 잠금 안에서 확인한다 ──
+      const priorTx = await tx.inventoryTransaction.findFirst({
+        where: { tenantId, txNo: { startsWith: issueRequestTxPrefix(requestId) } },
+        orderBy: { txNo: "asc" },
+        select: { refId: true, note: true },
+      })
+      if (priorTx) {
+        if (priorTx.refId === data.workOrderId && issueTxNoteHasHash(priorTx.note, requestHash)) {
+          replayed = true
+          return
+        }
+        throw new Error(ISSUE_REQUEST_CONFLICT_MESSAGE)
+      }
+
+      // ── 필요량 대비 출고 가능 수량 검증: BOM 필요량 - 기출고(ISSUE-RETURN) 잔량을 넘는 요청은 거부 ──
+      // 필요량은 클라이언트 값이 아니라 서버가 작업지시 계획수량 × BOM 으로 계산한다(계획수량을 늘린 추가 생산이면 필요량도 함께 늘어난다).
+      const lockedWorkOrder = await tx.workOrder.findFirst({
+        where: { id: data.workOrderId, tenantId },
+        select: { plannedQty: true, bom: { select: { bomItems: { select: { componentItemId: true, qtyPer: true, scrapRate: true, componentItem: { select: { code: true } } } } } } },
+      })
+      if (!lockedWorkOrder) throw new Error("작업지시를 찾을 수 없습니다.")
+      const requiredByItem = requiredScaledByItem(lockedWorkOrder.bom.bomItems, lockedWorkOrder.plannedQty)
+      const requestedByItem = new Map<string, bigint>()
+      for (const line of normalizedLines) requestedByItem.set(line.itemId, (requestedByItem.get(line.itemId) ?? BigInt(0)) + line.qtyScaled)
+      const issuedLedger = await tx.inventoryTransaction.findMany({
+        where: { tenantId, refType: "WORK_ORDER", refId: data.workOrderId, itemId: { in: Array.from(requestedByItem.keys()) }, txType: { in: ["ISSUE", "RETURN"] } },
+        select: { itemId: true, txType: true, qty: true },
+      })
+      const violation = findIssueQuantityViolation(requestedByItem, requiredByItem, netIssuedScaledByItem(issuedLedger))
+      if (violation) {
+        const code = lockedWorkOrder.bom.bomItems.find((b) => b.componentItemId === violation.itemId)?.componentItem.code ?? itemMetaMap.get(violation.itemId)?.code ?? violation.itemId
+        throw new Error(issueQuantityViolationMessage(code, violation))
+      }
+      const requiredQtyByItem = new Map(Array.from(requiredByItem.entries()).map(([id, scaled]) => [id, Number(formatScaledQty(scaled))]))
+
+      // LOT 행 공유 잠금(FOR SHARE) — 항상 LOT ID 오름차순. 출고 확정 동안 LOT 상태 변경이 끼어들지 못한다.
+      const lotIdsToLock = Array.from(new Set(expandedItems.filter((i) => itemMetaMap.get(i.itemId)?.isLotTracked && i.lotId).map((i) => i.lotId as string))).sort()
+      for (const lockLotId of lotIdsToLock) await lockLotForShare(tx, tenantId, lockLotId)
+
+      // 재고 행 잠금 — 같은 재고를 두고 경쟁하는 동시 출고가 ID 순서로 직렬화된다(교착 방지).
+      const balanceRows = await tx.inventoryBalance.findMany({
+        where: {
+          tenantId,
+          OR: expandedItems.map((i) => {
+            const meta = itemMetaMap.get(i.itemId)
+            const wh = i.warehouseId ?? data.warehouseId
+            return meta?.isLotTracked
+              ? { itemId: i.itemId, lotId: i.lotId ?? "__none__", ...(wh ? { warehouseId: wh } : {}) }
+              : { itemId: i.itemId, lotId: null, ...(wh ? { warehouseId: wh } : {}) }
+          }),
+        },
+        select: { id: true },
+      })
+      await lockInventoryBalancesForUpdate(tx, balanceRows.map((b) => b.id))
 
       // ── 0. WipUnit 중복/차단 검증 (자재 루프 진입 전) ─────────────────────
       //  - 같은 작업지시의 원본 WipUnit (parent/sourceProductionResult 없음)
@@ -443,6 +572,13 @@ export async function issueMaterialsForWorkOrder(
             )
           }
           lotId = item.lotId
+          // 출고 적격성(LOT 상태·유효기간): 격리·보류·소진·만료 LOT 와 유효기간이 지난 LOT 는 출고할 수 없다. 거부되면 전체 롤백.
+          const lotState = await tx.lot.findFirst({ where: { id: lotId, tenantId }, select: { lotNo: true, status: true, expiryDate: true, itemId: true } })
+          if (!lotState || lotState.itemId !== item.itemId) {
+            throw new Error(`LOT를 찾을 수 없거나 ${meta.code} 품목의 LOT가 아닙니다.`)
+          }
+          const eligibility = evaluateLotIssueEligibility(lotState)
+          if (!eligibility.eligible) throw new Error(lotIssueBlockedMessage(lotState.lotNo, eligibility))
           if (warehouseId) {
             balance = await tx.inventoryBalance.findFirst({
               where: {
@@ -514,7 +650,7 @@ export async function issueMaterialsForWorkOrder(
             qty: item.issueQty,
             refType: "WORK_ORDER",
             refId: data.workOrderId,
-            note: "자재출고 처리",
+            note: issueTxNote(requestHash),
             txAt: new Date(),
           },
         })
@@ -622,14 +758,13 @@ export async function issueMaterialsForWorkOrder(
           })
           if (res) {
             const newIssuedQty = Number(res.issuedQty) + item.issueQty
+            const serverRequired = requiredQtyByItem.get(item.itemId) ?? Number(res.requiredQty)
             await tx.materialReservation.update({
               where: { id: item.reservationId },
               data: {
                 issuedQty: newIssuedQty,
-                status:
-                  newIssuedQty >= Number(res.requiredQty)
-                    ? "FULFILLED"
-                    : "PARTIAL",
+                requiredQty: serverRequired,
+                status: newIssuedQty >= serverRequired ? "FULFILLED" : "PARTIAL",
               },
             })
           }
@@ -639,14 +774,13 @@ export async function issueMaterialsForWorkOrder(
           })
           if (existing) {
             const newIssuedQty = Number(existing.issuedQty) + item.issueQty
+            const serverRequired = requiredQtyByItem.get(item.itemId) ?? Number(existing.requiredQty)
             await tx.materialReservation.update({
               where: { id: existing.id },
               data: {
                 issuedQty: newIssuedQty,
-                status:
-                  newIssuedQty >= Number(existing.requiredQty)
-                    ? "FULFILLED"
-                    : "PARTIAL",
+                requiredQty: serverRequired,
+                status: newIssuedQty >= serverRequired ? "FULFILLED" : "PARTIAL",
               },
             })
           } else {
@@ -654,16 +788,17 @@ export async function issueMaterialsForWorkOrder(
               data: {
                 workOrderId: data.workOrderId,
                 itemId: item.itemId,
-                requiredQty: item.requiredQty,
+                requiredQty: requiredQtyByItem.get(item.itemId) ?? item.requiredQty,
                 reservedQty: 0,
                 issuedQty: item.issueQty,
                 status:
-                  item.issueQty >= item.requiredQty ? "FULFILLED" : "PARTIAL",
+                  item.issueQty >= (requiredQtyByItem.get(item.itemId) ?? item.requiredQty) ? "FULFILLED" : "PARTIAL",
               },
             })
           }
         }
       }
+      if (replayed) return
       await recordAuditLog(tx, {
         tenantId,
         actor,
@@ -689,6 +824,9 @@ export async function issueMaterialsForWorkOrder(
     revalidatePath("/app/mes/production/wip-inventory")
     return { ok: true }
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "오류가 발생했습니다." }
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      return { ok: false, error: ISSUE_REQUEST_TX_NO_CONFLICT_MESSAGE }
+    }
+    return { ok: false, error: toUserMessage(e, "자재출고를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.") }
   }
 }

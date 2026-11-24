@@ -70,6 +70,8 @@ export function IssueFormDialog({
   const [printOpen, setPrintOpen] = useState(false)
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null)
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  // 같은 출고를 더블클릭·재시도해도 한 번만 처리되도록 서버에 보내는 요청 식별자(창을 열 때마다 새로 만든다)
+  const requestIdRef = useRef<string>("")
 
   const pendingMaterials = workOrder?.materials.filter((material) => material.pendingQty > 0) ?? []
 
@@ -113,6 +115,7 @@ export function IssueFormDialog({
 
   useEffect(() => {
     if (!open || !workOrder) return
+    requestIdRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `issue-${Date.now()}-${Math.random().toString(36).slice(2)}-xxxxxxxx`
 
     const materials = workOrder.materials.filter((m) => m.pendingQty > 0)
     const defaults: Record<string, string> = {}
@@ -286,7 +289,7 @@ export function IssueFormDialog({
 
       startTransition(async () => {
         const result = await issueMaterialsForWorkOrder(
-          { workOrderId: workOrder.id, siteId: workOrder.site.id, items },
+          { workOrderId: workOrder.id, siteId: workOrder.site.id, items, requestId: requestIdRef.current },
           tenantId,
         )
         if (!result.ok) {
