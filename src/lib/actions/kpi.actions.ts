@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/prisma"
 import { getTenantId } from "@/lib/auth"
 import { actualProductionEquipmentWhere } from "@/lib/equipment-result-attribution"
 import { kstDateRangeToUtcBounds, kstDefaultDateRange, toKstDateKey } from "@/lib/date/kst"
+import { aggregateUph, computeManufacturingLeadTime, earliestActualStart } from "@/lib/kpi/kpi-calc"
 
 // ─── 공통 ─────────────────────────────────────────────────────────────────────
 
@@ -47,19 +48,24 @@ function defaultKpiDateRange(): KpiFilter {
 }
 
 // ─── 1. 제조리드타임 ──────────────────────────────────────────────────────────
-// 완료된 작업지시의 createdAt → 완료일(completedAt) 기간.
-// completedAt은 실제 생산 종료일(마지막 ProductionResult.endedAt)을 우선 사용하고,
-// 생산실적이 없는 작업지시만 updatedAt으로 폴백한다. updatedAt은 담당자가 다른
-// 항목을 나중에 한 번만 고쳐도 갱신되는 시스템 필드라 "완료일"의 근거로 쓰기
-// 취약하다 — 실제 업무 완료 시점을 나타내는 생산 데이터를 우선한다.
+// 완료된 작업지시의 "실제 작업착수일 → 완료일" 기간.
+//  - 완료일: 마지막 ProductionResult.endedAt (없으면 updatedAt 폴백 — updatedAt 은 다른 항목을 고쳐도 갱신되는 시스템 필드라 최후 수단)
+//  - 착수일: 공정 작업시작(WorkOrderOperation.startedAt)·생산실적 시작(ProductionResult.startedAt) 중 가장 이른 값.
+//    기록이 없으면 작업지시 등록일로 대신하고 기준(startBasis)을 표시한다. 등록일과 착수일은 의미가 다르다.
+//  - 완료일이 시작보다 빠른(사후 입력·잘못된 시각 순서) 건은 음수로 표시하지 않고 평균에서 제외한다(excludedCount).
 
 export type ManufacturingLeadTimeKpi = {
   avgDays: number | null
   orderCount: number
+  /** 시각 순서가 맞지 않아 평균에서 제외한 완료 작업지시 수 */
+  excludedCount: number
   rows: Array<{
     orderNo: string
     itemName: string
     createdAt: string
+    /** 실제 착수일(없으면 등록일) */
+    startedAt: string
+    startBasis: "ACTUAL_START" | "REGISTERED"
     completedAt: string
     leadTimeDays: number
   }>
@@ -84,53 +90,54 @@ async function fetchManufacturingLeadTime(
       item: { select: { name: true } },
       operations: {
         select: {
-          productionResults: { select: { endedAt: true } },
+          startedAt: true,
+          productionResults: { select: { startedAt: true, endedAt: true } },
         },
       },
     },
   })
 
-  const rows = orders
-    .map((wo) => {
-      const productionEndTimes = wo.operations
-        .flatMap((op) => op.productionResults)
-        .map((pr) => pr.endedAt)
-        .filter((d): d is Date => d != null)
-      const completedAt =
-        productionEndTimes.length > 0
-          ? new Date(Math.max(...productionEndTimes.map((d) => d.getTime())))
-          : wo.updatedAt
+  let excludedCount = 0
+  const valid: Array<{
+    orderNo: string
+    itemName: string
+    createdAt: Date
+    startedAt: Date
+    startBasis: "ACTUAL_START" | "REGISTERED"
+    completedAt: Date
+    leadTimeDays: number
+  }> = []
+  for (const wo of orders) {
+    const results = wo.operations.flatMap((op) => op.productionResults)
+    const endTimes = results.map((pr) => pr.endedAt).filter((d): d is Date => d != null)
+    const completedAt = endTimes.length > 0 ? new Date(Math.max(...endTimes.map((d) => d.getTime()))) : wo.updatedAt
+    if (completedAt < from || completedAt >= toExclusive) continue
+    const actualStartAt = earliestActualStart([...wo.operations.map((op) => op.startedAt), ...results.map((pr) => pr.startedAt)])
+    const lt = computeManufacturingLeadTime({ registeredAt: wo.createdAt, actualStartAt, completedAt })
+    if (!lt.valid) {
+      excludedCount += 1
+      continue
+    }
+    valid.push({ orderNo: wo.orderNo, itemName: wo.item.name, createdAt: wo.createdAt, startedAt: lt.startAt, startBasis: lt.basis, completedAt, leadTimeDays: lt.days })
+  }
 
-      return {
-        orderNo: wo.orderNo,
-        itemName: wo.item.name,
-        createdAt: wo.createdAt,
-        completedAt,
-        leadTimeDays:
-          Math.round(
-            ((completedAt.getTime() - wo.createdAt.getTime()) / 86_400_000) * 10
-          ) / 10,
-      }
-    })
-    .filter((r) => r.completedAt >= from && r.completedAt < toExclusive)
+  const rows = valid
     .sort((a, b) => b.completedAt.getTime() - a.completedAt.getTime())
     .slice(0, 20)
     .map((r) => ({
       orderNo: r.orderNo,
       itemName: r.itemName,
       createdAt: r.createdAt.toISOString(),
+      startedAt: r.startedAt.toISOString(),
+      startBasis: r.startBasis,
       completedAt: r.completedAt.toISOString(),
       leadTimeDays: r.leadTimeDays,
     }))
 
   const avgDays =
-    rows.length > 0
-      ? Math.round(
-          (rows.reduce((s, r) => s + r.leadTimeDays, 0) / rows.length) * 10
-        ) / 10
-      : null
+    valid.length > 0 ? Math.round((valid.reduce((sum, r) => sum + r.leadTimeDays, 0) / valid.length) * 10) / 10 : null
 
-  return { avgDays, orderCount: rows.length, rows }
+  return { avgDays, orderCount: valid.length, excludedCount, rows }
 }
 
 // ─── 2. 품질불량률 ────────────────────────────────────────────────────────────
@@ -314,18 +321,26 @@ export type PowerUsageKpi = {
 }
 
 // ─── 6. UPH (Units Per Hour) ─────────────────────────────────────────────────
-// goodQty / 실제 작업시간(h)
+// UPH = 양품수량 ÷ 작업시간(분) × 60  (계산 규칙·제외 규칙은 lib/kpi/kpi-calc.ts)
+//  - 작업시간 = 저장된 실적의 작업시작 ~ 실적 등록(endedAt), 0분 이하·시각 없음은 UPH 분자·분모에서 제외(생산수량 합계에는 포함)
+//  - 외주 검사로 만들어진 실적(외주 발주 품목에 연결된 공정)은 사내 작업시간이 아니므로 UPH 에서 제외한다.
+//  - 재작업 종결은 실적(ProductionResult)을 만들지 않으므로 재작업 양품이 이중으로 집계되지 않는다.
+//  - 조회 기간·날짜는 실적 등록일(endedAt) 기준 KST. 설비 필터는 실적 귀속 설비 기준.
 
 export type UphKpi = {
   avgUph: number | null
-  totalGoodQty: number
-  totalHours: number
+  totalGoodQty: number // 조회 기간 전체 양품수
+  uphGoodQty: number // UPH 계산에 쓰인 양품수(작업시간이 확인된 실적만)
+  totalMinutes: number // UPH 계산에 쓰인 작업시간(분)
+  totalHours: number // totalMinutes / 60 (표시 호환용)
+  excludedResultCount: number // 작업시간 미확인/0분으로 제외된 실적 수
   rows: Array<{
     date: string
     itemId: string
     itemCode: string
     itemName: string
     goodQty: number
+    minutes: number
     hours: number
     uph: number | null
   }>
@@ -336,14 +351,14 @@ async function fetchUph(tenantId: string, f: KpiFilter): Promise<UphKpi> {
 
   const results = await prisma.productionResult.findMany({
     where: {
-      startedAt: { gte: from, lt: toExclusive },
-      endedAt: { not: null },
+      endedAt: { gte: from, lt: toExclusive },
       workOrderOperation: {
         workOrder: { tenantId, ...(f.itemId && { itemId: f.itemId }) },
       },
       ...actualProductionEquipmentWhere(f.equipmentIds),
     },
     select: {
+      workOrderOperationId: true,
       startedAt: true,
       endedAt: true,
       goodQty: true,
@@ -353,55 +368,34 @@ async function fetchUph(tenantId: string, f: KpiFilter): Promise<UphKpi> {
     },
   })
 
-  // 상세 rows는 날짜+품목 단위로 집계한다 (상단 총계와는 독립적으로 계산 —
-  // avgUph 는 아래에서 raw SUM(goodQty)/SUM(hours) 로만 산출하고, rows 는
-  // 표시용으로만 사용한다).
-  const rowMap = new Map<
-    string,
-    { date: string; itemId: string; itemCode: string; itemName: string; goodQty: number; hours: number }
-  >()
-  let totalGoodQty = 0
-  let totalHours = 0
+  const outsourcedOperationIds = new Set(
+    (
+      await prisma.purchaseOrderItem.findMany({
+        where: { workOrderOperationId: { in: Array.from(new Set(results.map((r) => r.workOrderOperationId))) } },
+        select: { workOrderOperationId: true },
+      })
+    )
+      .map((row) => row.workOrderOperationId)
+      .filter((id): id is string => !!id)
+  )
 
-  for (const r of results) {
-    if (!r.startedAt || !r.endedAt) continue
-    const h = (r.endedAt.getTime() - r.startedAt.getTime()) / 3_600_000
-    const gq = Number(r.goodQty)
-    totalGoodQty += gq
-    totalHours += h
-    const date = toKstDateKey(r.startedAt)
-    const item = r.workOrderOperation.workOrder.item
-    const key = `${date}|${item.id}`
-    const e = rowMap.get(key) ?? {
-      date,
-      itemId: item.id,
-      itemCode: item.code,
-      itemName: item.name,
-      goodQty: 0,
-      hours: 0,
-    }
-    e.goodQty += gq
-    e.hours += h
-    rowMap.set(key, e)
-  }
-
-  const rows = Array.from(rowMap.values())
-    .sort((a, b) => a.date.localeCompare(b.date) || a.itemCode.localeCompare(b.itemCode))
-    .map((v) => ({
-      date: v.date,
-      itemId: v.itemId,
-      itemCode: v.itemCode,
-      itemName: v.itemName,
-      goodQty: Math.round(v.goodQty),
-      hours: Math.round(v.hours * 10) / 10,
-      uph: v.hours > 0 ? Math.round((v.goodQty / v.hours) * 10) / 10 : null,
-    }))
+  const agg = aggregateUph(
+    results
+      .filter((r) => !outsourcedOperationIds.has(r.workOrderOperationId))
+      .map((r) => {
+        const item = r.workOrderOperation.workOrder.item
+        return { startedAt: r.startedAt, endedAt: r.endedAt, goodQty: Number(r.goodQty), itemId: item.id, itemCode: item.code, itemName: item.name }
+      })
+  )
 
   return {
-    avgUph: totalHours > 0 ? Math.round((totalGoodQty / totalHours) * 10) / 10 : null,
-    totalGoodQty: Math.round(totalGoodQty),
-    totalHours: Math.round(totalHours * 10) / 10,
-    rows,
+    avgUph: agg.avgUph,
+    totalGoodQty: agg.totalGoodQty,
+    uphGoodQty: agg.uphGoodQty,
+    totalMinutes: agg.totalMinutes,
+    totalHours: Math.round((agg.totalMinutes / 60) * 10) / 10,
+    excludedResultCount: agg.excludedResultCount,
+    rows: agg.rows.map((r) => ({ ...r, hours: Math.round((r.minutes / 60) * 10) / 10 })),
   }
 }
 

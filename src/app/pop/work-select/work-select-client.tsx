@@ -1,7 +1,18 @@
 "use client"
 
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { formatQuantity } from "@/lib/utils"
+import { Search } from "lucide-react"
+import { Input } from "@/components/ui/input"
+import {
+  ALL_PROCESSES,
+  filterWorkOrders,
+  getProcessOptions,
+  operationHref,
+  targetOperation,
+  type PopStatusFilter,
+} from "@/lib/pop-process-filter"
 
 type Operation = {
   id: string
@@ -21,6 +32,7 @@ type Operation = {
 type WorkOrder = {
   id: string
   orderNo: string
+  manufacturingNo?: string | null
   status: string
   plannedQty: unknown
   dueDate: Date | string | null
@@ -34,19 +46,16 @@ type Props = {
 
 export function WorkSelectClient({ workOrders }: Props) {
   const router = useRouter()
+  // 공정별 조회 · 상태 · 통합 검색(표시 필터일 뿐 — 서버의 작업 가능 여부 검증과 무관, 카드 클릭 이동 대상만 선택 공정으로 바뀐다)
+  const [selectedProcess, setSelectedProcess] = useState<string>(ALL_PROCESSES)
+  const [statusFilter, setStatusFilter] = useState<PopStatusFilter>("ALL")
+  const [keyword, setKeyword] = useState("")
+  const processOptions = useMemo(() => getProcessOptions(workOrders), [workOrders])
 
   const handleCardClick = (wo: WorkOrder) => {
-    // 진행 중이거나 대기 중인 첫 번째 공정으로 이동
-    const targetOp = wo.operations.find(
-      (op) => op.status === "IN_PROGRESS" || op.status === "PENDING"
-    )
-    if (targetOp) {
-      const targetAssignment = targetOp.assignments?.find(
-        (assignment) => assignment.status === "IN_PROGRESS" || assignment.status === "PENDING"
-      )
-      const suffix = targetAssignment ? `?assignmentId=${targetAssignment.id}` : ""
-      router.push(`/pop/production/${targetOp.id}${suffix}`)
-    }
+    // 공정을 선택했으면 그 공정의 작업 화면으로, 전체이면 기존처럼 진행중/대기 중인 첫 번째 공정으로 이동
+    const targetOp = targetOperation(wo, selectedProcess)
+    if (targetOp) router.push(operationHref(targetOp))
   }
 
   if (workOrders.length === 0) {
@@ -60,9 +69,77 @@ export function WorkSelectClient({ workOrders }: Props) {
     )
   }
 
+  const filteredWorkOrders = filterWorkOrders(workOrders, { process: selectedProcess, status: statusFilter, keyword })
+  const visibleWorkOrders = filteredWorkOrders
+  const selectedSummary = processOptions.find((option) => option.name === selectedProcess)
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {workOrders.map((wo) => {
+    <div className="space-y-4">
+      {/* 공정별 조회: 등록된 공정정보(라우팅 공정) 중 진행중/대기 작업이 있는 공정 */}
+      {processOptions.length > 0 && (
+        <div className="space-y-3" data-testid="pop-process-filter">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[15px] font-medium text-slate-600">공정별 조회</span>
+            {[{ name: ALL_PROCESSES, total: 0 }, ...processOptions].map((option) => {
+              const active = selectedProcess === option.name
+              return (
+                <button
+                  key={option.name}
+                  type="button"
+                  onClick={() => setSelectedProcess(option.name)}
+                  aria-pressed={active}
+                  className={`min-h-[44px] rounded-full border px-5 text-[15px] font-medium transition-colors ${
+                    active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-blue-400"
+                  }`}
+                >
+                  {option.name === ALL_PROCESSES ? "전체 공정" : `${option.name} ${option.total}`}
+                </button>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[15px] font-medium text-slate-600">작업 상태</span>
+            {([["ALL", "전체"], ["IN_PROGRESS", "진행중"], ["PENDING", "대기"]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setStatusFilter(value)}
+                aria-pressed={statusFilter === value}
+                className={`min-h-[44px] rounded-full border px-5 text-[15px] font-medium transition-colors ${
+                  statusFilter === value ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-blue-400"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+            {selectedSummary && (
+              <span className="text-[15px] text-slate-500">
+                {selectedSummary.name}: 진행중 {selectedSummary.inProgress} · 대기 {selectedSummary.pending}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="relative max-w-xl">
+        <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+        <Input
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
+          placeholder="작업지시번호, 제조번호, 품목, 공정, 설비 검색"
+          aria-label="작업 통합 검색"
+          className="h-12 rounded-xl pl-12 text-[16px]"
+        />
+      </div>
+
+      {filteredWorkOrders.length === 0 && (
+        <div className="py-16 text-center text-slate-500">
+          <p className="text-xl">조건에 해당하는 작업이 없습니다</p>
+          <p className="mt-2 text-[15px] text-slate-400">공정·상태·검색어를 확인해 주세요.</p>
+        </div>
+      )}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {visibleWorkOrders.map((wo) => {
         const totalOps = wo.operations.length
         const completedOps = wo.operations.filter(
           (op) => op.status === "COMPLETED"
@@ -85,6 +162,15 @@ export function WorkSelectClient({ workOrders }: Props) {
                   {wo.orderNo}
                 </div>
                 <div className="text-slate-600 mt-1">{wo.item?.name}</div>
+                {wo.manufacturingNo && (
+                  <div className="mt-0.5 font-mono text-[13px] text-blue-700">제조번호 {wo.manufacturingNo}</div>
+                )}
+                {selectedProcess !== ALL_PROCESSES && targetOperation(wo, selectedProcess) && (
+                  <div className="mt-1 text-[14px] font-medium text-slate-700">
+                    {selectedProcess} · {targetOperation(wo, selectedProcess)?.status === "IN_PROGRESS" ? "진행중" : "대기"}
+                    {targetOperation(wo, selectedProcess)?.equipment?.name ? " · " + targetOperation(wo, selectedProcess)?.equipment?.name : ""}
+                  </div>
+                )}
               </div>
               <span
                 className={`px-3 py-1 rounded-full text-sm font-medium ${
@@ -121,6 +207,7 @@ export function WorkSelectClient({ workOrders }: Props) {
           </button>
         )
       })}
+      </div>
     </div>
   )
 }

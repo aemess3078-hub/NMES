@@ -86,13 +86,17 @@ function fmtDate(iso: string) {
 function ManufacturingLeadTimeDetail({ data }: { data: ManufacturingLeadTimeKpi }) {
   return (
     <div className="space-y-3">
-      <p className="text-[14px] font-medium text-foreground">최근 완료 작업지시</p>
+      <p className="text-[14px] font-medium text-foreground">최근 완료 작업지시 (실제 작업착수일 → 완료일)</p>
+      {data.excludedCount > 0 && (
+        <p className="text-[13px] text-muted-foreground">완료 시각이 착수보다 빠른 {data.excludedCount}건은 평균에서 제외했습니다.</p>
+      )}
       <SimpleTable
-        headers={["작업번호", "품목", "시작일", "완료일", "리드타임"]}
+        headers={["작업번호", "품목", "등록일", "착수일", "완료일", "리드타임"]}
         rows={data.rows.map((r) => [
           r.orderNo,
           r.itemName,
           fmtDate(r.createdAt),
+          r.startBasis === "ACTUAL_START" ? fmtDate(r.startedAt) : "기록 없음(등록일 기준)",
           fmtDate(r.completedAt),
           `${r.leadTimeDays}일`,
         ])}
@@ -171,15 +175,18 @@ function DeliveryLeadTimeDetail({ data }: { data: DeliveryLeadTimeKpi }) {
 function UphDetail({ data }: { data: UphKpi }) {
   return (
     <div className="space-y-3">
-      <p className="text-[14px] font-medium text-foreground">일별 UPH</p>
+      <p className="text-[14px] font-medium text-foreground">일별 UPH (양품수 ÷ 작업시간(분) × 60)</p>
+      {data.excludedResultCount > 0 && (
+        <p className="text-[13px] text-muted-foreground">작업시간을 확인할 수 없거나 0분인 실적 {data.excludedResultCount}건은 UPH 계산에서 제외했습니다(생산수량 합계에는 포함).</p>
+      )}
       <SimpleTable
-        headers={["날짜", "품목코드", "품목명", "양품수", "작업시간(h)", "UPH"]}
+        headers={["날짜", "품목코드", "품목명", "양품수", "작업시간(분)", "UPH"]}
         rows={data.rows.map((r) => [
           r.date,
           r.itemCode,
           r.itemName,
           formatQuantity(r.goodQty),
-          r.hours,
+          r.minutes,
           r.uph != null ? r.uph : "—",
         ])}
         emptyMessage="조회 기간 내 생산 실적 없음"
@@ -319,7 +326,7 @@ export function KpiDashboardClient({ data, filterOptions }: Props) {
       label: "UPH",
       value: data.uph.avgUph != null ? String(data.uph.avgUph) : null,
       subtitle: "시간당 생산량",
-      meta: `양품 ${formatQuantity(data.uph.totalGoodQty)}개 · ${data.uph.totalHours}h`,
+      meta: `양품 ${formatQuantity(data.uph.uphGoodQty)}개 · ${data.uph.totalMinutes}분`,
     },
     {
       id: "equipmentAvailability",

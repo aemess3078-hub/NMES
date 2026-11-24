@@ -20,6 +20,7 @@ import {
   submitProductionResult,
   type PopWorkQueueRow,
 } from "@/lib/actions/pop.actions"
+import { ALL_PROCESSES, displayProcessName, filterQueueRows, summarizeQueueByProcess } from "@/lib/pop-process-filter"
 
 // ─── Filter types ────────────────────────────────────────────────────────────
 
@@ -49,10 +50,6 @@ type FormState = { goodQty: string; defectQty: string; reworkQty: string; toolId
 const EMPTY_FORM: FormState = { goodQty: "", defectQty: "", reworkQty: "", toolIds: [] }
 
 // ─── Helper components ───────────────────────────────────────────────────────
-
-function displayProcessName(processName: string): string {
-  return processName.includes("후처리") ? "후처리공정" : processName
-}
 
 function formatDate(value: string | null): string {
   if (!value) return "-"
@@ -261,6 +258,7 @@ function ResultForm({
 export function WorkQueueClient({ rows }: { rows: PopWorkQueueRow[] }) {
   const router = useRouter()
   const [filter, setFilter] = useState<QueueFilter>("ALL")
+  const [selectedProcess, setSelectedProcess] = useState<string>(ALL_PROCESSES)
   const [keyword, setKeyword] = useState("")
 
   const [pendingId, setPendingId] = useState<string | null>(null)
@@ -358,33 +356,14 @@ export function WorkQueueClient({ rows }: { rows: PopWorkQueueRow[] }) {
     }
   }
 
+  // 공정별 조회: rows 는 서버가 이미 "현재 진행중/대기인 공정"만 내려 준 목록이다. 화면은 그 안에서 상태·공정·검색어(AND)로 좁혀 보여 줄 뿐이며,
+  // 작업 가능 여부(canWork)는 서버 계산값을 그대로 쓰고 시작·실적 등록은 서버가 다시 검증한다.
+  const processSummaries = useMemo(() => summarizeQueueByProcess(rows), [rows])
+  const selectedSummary = processSummaries.find((item) => item.name === selectedProcess)
+
   const filteredRows = useMemo(() => {
-    const normalizedKeyword = keyword.trim().toLowerCase()
-
-    return rows.filter((row) => {
-      const matchesFilter =
-        filter === "ALL" ||
-        (filter === "PENDING" && row.status === "PENDING") ||
-        (filter === "IN_PROGRESS" && row.status === "IN_PROGRESS") ||
-        (filter === "AVAILABLE" && row.canWork) ||
-        (filter === "BLOCKED" && !row.canWork)
-
-      if (!matchesFilter) return false
-      if (!normalizedKeyword) return true
-
-      return [
-        row.orderNo,
-        row.manufacturingNo ?? "",
-        row.itemCode,
-        row.itemName,
-        row.equipmentName ?? "",
-        displayProcessName(row.processName),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalizedKeyword)
-    })
-  }, [filter, keyword, rows])
+    return filterQueueRows(rows, { status: filter, process: selectedProcess, keyword })
+  }, [filter, keyword, rows, selectedProcess])
 
   const availableCount = rows.filter((row) => row.canWork).length
   const inProgressCount = rows.filter((row) => row.status === "IN_PROGRESS").length
@@ -440,11 +419,36 @@ export function WorkQueueClient({ rows }: { rows: PopWorkQueueRow[] }) {
             <Input
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
-              placeholder="작업지시번호, 제조번호, 품목, 공정 검색"
+              placeholder="작업지시번호, 제조번호, 품목, 공정, 설비 검색"
               className="h-11 pl-9 text-[15px]"
             />
           </div>
         </div>
+        {/* 공정별 조회 */}
+        {processSummaries.length > 0 && (
+          <div className="mt-3 space-y-2 border-t pt-3" data-testid="pop-process-filter">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-medium text-slate-600">공정별 조회</span>
+              {[{ name: ALL_PROCESSES, total: rows.length }, ...processSummaries].map((item) => (
+                <Button
+                  key={item.name}
+                  type="button"
+                  variant={selectedProcess === item.name ? "default" : "outline"}
+                  className="h-11 rounded-full px-5 text-[15px]"
+                  aria-pressed={selectedProcess === item.name}
+                  onClick={() => setSelectedProcess(item.name)}
+                >
+                  {item.name === ALL_PROCESSES ? "전체 공정" : item.name} {item.total}
+                </Button>
+              ))}
+            </div>
+            {selectedSummary && (
+              <p className="text-[14px] text-slate-500">
+                {selectedSummary.name}: 작업가능 {selectedSummary.available} · 진행중 {selectedSummary.inProgress} · 대기 {selectedSummary.pending}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 작업 카드 목록 */}
