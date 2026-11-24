@@ -60,8 +60,8 @@ function loadRuntimeModules() {
   ;({ lockProductionPlanItemsForUpdate } = require("../src/lib/quantity-concurrency") as typeof import("../src/lib/quantity-concurrency"))
 }
 
-const REQUIRED_CHEONGUN_REF = "zgjoiyqtfivywajygevj"
-const FORBIDDEN_CNS_REF = "rkglajpajtuavmptidur"
+const REQUIRED_CHEONGUN_REF = "exampleprojectref0001"
+const FORBIDDEN_CNS_REF = "exampleprojectref0002"
 
 let passed = 0
 let failed = 0

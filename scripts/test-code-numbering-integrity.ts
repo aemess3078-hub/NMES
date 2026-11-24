@@ -382,7 +382,7 @@ async function main() {
 
   const databaseUrl = process.env.DATABASE_URL || ""
   if (databaseUrl) {
-    if (!databaseUrl.includes("zgjoiyqtfivywajygevj")) throw new Error("DATABASE_URL is not the Cheongun Supabase project")
+    if (!databaseUrl.includes("exampleprojectref0001")) throw new Error("DATABASE_URL is not the Cheongun Supabase project")
     const duplicateManufacturingNos = await prisma.$queryRaw<Array<{ tenantId: string; manufacturingNo: string; count: number }>>`
       SELECT "tenantId", "manufacturingNo", COUNT(*)::int AS count
       FROM "WorkOrder"

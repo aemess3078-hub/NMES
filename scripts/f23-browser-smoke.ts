@@ -26,8 +26,8 @@ function loadLocalEnv() {
 
 loadLocalEnv()
 
-const REQUIRED_CHEONGUN_REF = "zgjoiyqtfivywajygevj"
-const FORBIDDEN_CNS_REF = "rkglajpajtuavmptidur"
+const REQUIRED_CHEONGUN_REF = "exampleprojectref0001"
+const FORBIDDEN_CNS_REF = "exampleprojectref0002"
 
 export function validateDbTarget(databaseUrl: string | undefined, directUrl: string | undefined) {
   const dbUrl = databaseUrl ?? ""

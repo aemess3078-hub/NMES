@@ -21,7 +21,7 @@
 // 기존 env를 우선 재사용한다").
 
 const MANAGEMENT_API_BASE = "https://api.supabase.com/v1"
-const KNOWN_CNS_SUPABASE_REF = "rkglajpajtuavmptidur"
+const KNOWN_CNS_SUPABASE_REF = "exampleprojectref0002"
 
 export function getSupabaseProjectRef(): string | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL

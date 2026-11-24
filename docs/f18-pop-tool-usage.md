@@ -39,7 +39,7 @@ ProductionResult와 EquipmentUsageHistory 생성, currentUsage atomic increment�
 - `20260910090000_link_tool_usage_to_production_result`
 - nullable FK, ON DELETE SET NULL, 조회 index 및 실적/공구 unique index.
 - 기존 수동 이력은 null로 유지. 이력 시각/공정만으로 여러 실적을 정확히 구분할 수 없어 최소 FK를 추가했다.
-- 청운 Supabase project `zgjoiyqtfivywajygevj`에 적용됨.
+- 청운 Supabase project `exampleprojectref0001`에 적용됨.
 - Prisma migrate CLI pooler 대기 후 직접 transaction 적용 방식 사용.
 - `_prisma_migrations.finished_at`: `2026-09-10T10:01:16.403Z`.
 - SQL SHA256: `ca239ca57e7f5c3860f43e9cf4aa587bc67935f3953857d022a12d37af426ffd` (실제 DB 기록과 일치).

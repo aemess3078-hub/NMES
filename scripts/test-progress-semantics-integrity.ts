@@ -133,8 +133,8 @@ function runProductionCalculationAssertions() {
 }
 
 function runDbTargetGuardAssertions() {
-  const cheongunUrl = "postgresql://postgres.zgjoiyqtfivywajygevj:secret@example.supabase.co/postgres"
-  const cnsUrl = "postgresql://postgres.rkglajpajtuavmptidur:secret@example.supabase.co/postgres"
+  const cheongunUrl = "postgresql://postgres.exampleprojectref0001:secret@example.supabase.co/postgres"
+  const cnsUrl = "postgresql://postgres.exampleprojectref0002:secret@example.supabase.co/postgres"
   const otherUrl = "postgresql://postgres.otherprojectref:secret@example.supabase.co/postgres"
 
   validateDbTarget(cheongunUrl, undefined)
@@ -184,8 +184,8 @@ function runSourceAssertions() {
   }
   assert(!productionService.includes("ProjectStage") && !productionService.includes("computeStageSummary"), "Production progress service가 ProjectStage 단계 완료율을 참조하지 않음")
 
-  assert(f23BrowserSmoke.includes('const REQUIRED_CHEONGUN_REF = "zgjoiyqtfivywajygevj"'), "F23 browser smoke가 청운 Supabase ref를 명시함")
-  assert(f23BrowserSmoke.includes('const FORBIDDEN_CNS_REF = "rkglajpajtuavmptidur"'), "F23 browser smoke가 CNS Supabase ref를 명시 차단함")
+  assert(f23BrowserSmoke.includes('const REQUIRED_CHEONGUN_REF = "exampleprojectref0001"'), "F23 browser smoke가 청운 Supabase ref를 명시함")
+  assert(f23BrowserSmoke.includes('const FORBIDDEN_CNS_REF = "exampleprojectref0002"'), "F23 browser smoke가 CNS Supabase ref를 명시 차단함")
   assert(f23BrowserSmoke.includes("function assertDbTarget()"), "F23 browser smoke가 DB target validation 함수를 가짐")
   assert(f23BrowserSmoke.includes("validateDbTarget(process.env.DATABASE_URL, process.env.DIRECT_URL)"), "F23 browser smoke가 DATABASE_URL을 정본으로 guard를 호출함")
   assert(f23BrowserSmoke.includes("if (!dbUrl)") && f23BrowserSmoke.includes("requires DATABASE_URL"), "F23 browser smoke가 DATABASE_URL 존재를 필수로 검사함")

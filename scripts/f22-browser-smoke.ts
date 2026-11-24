@@ -25,6 +25,9 @@ function loadLocalEnv() {
 }
 
 loadLocalEnv()
+// Phase 0 (S-13): this smoke test creates and deletes sales/plan/work-order/shipment rows. Refuse (exit 2) unless the
+// target is a localhost *_test database, BEFORE the Prisma client is created.
+require("./helpers/local-test-db-guard").assertLocalTestDbOrExit()
 const { prisma } = require("../src/lib/db/prisma") as typeof import("../src/lib/db/prisma")
 const { hashPassword } = require("../src/lib/password") as typeof import("../src/lib/password")
 

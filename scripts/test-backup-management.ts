@@ -228,7 +228,7 @@ const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"))
   assertTrue(fetchCallCount === 1 && onlyGetMethod && noRestoreMention && noDeleteBackupEndpoint, "T27. Supabase Management API executable code는 GET 백업 목록 조회 1개뿐이며 restore/PITR/backup mutation 없음")
 }
 {
-  assertTrue(/KNOWN_CNS_SUPABASE_REF\s*=\s*"rkglajpajtuavmptidur"/.test(managementSource), "T28. known CNS project ref fail-safe 상수 존재")
+  assertTrue(/KNOWN_CNS_SUPABASE_REF\s*=\s*"exampleprojectref0002"/.test(managementSource), "T28. known CNS project ref fail-safe 상수 존재")
   assertTrue(/if \(ref === KNOWN_CNS_SUPABASE_REF\)[\s\S]*return null[\s\S]*await fetch/.test(managementSource), "T28. CNS ref면 fetch 실행 전 null 반환")
 }
 {

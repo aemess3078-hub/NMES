@@ -45,3 +45,6 @@ prisma/*.db
 prisma/*.db-journal
 
 .vercel
+
+# Local test DB env (Phase 0)
+.env.test.local

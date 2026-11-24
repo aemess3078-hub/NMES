@@ -23,8 +23,8 @@ const {
   validateWorkStandardMappingTargets,
 } = require("../src/lib/work-standard-mapping.server") as typeof import("../src/lib/work-standard-mapping.server")
 
-const CHEONGUN_REF = "zgjoiyqtfivywajygevj"
-const CNS_REF = "rkglajpajtuavmptidur"
+const CHEONGUN_REF = "exampleprojectref0001"
+const CNS_REF = "exampleprojectref0002"
 const databaseUrl = process.env.DATABASE_URL ?? ""
 
 if (!databaseUrl.includes(CHEONGUN_REF)) {

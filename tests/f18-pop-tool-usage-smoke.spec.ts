@@ -8,7 +8,7 @@ const prefix = `F18-SMOKE-${Date.now()}`
 
 test("optional POP actual tool selection and A to B attribution", async ({ page }) => {
   test.setTimeout(180000)
-  if (!process.env.DATABASE_URL?.includes("zgjoiyqtfivywajygevj")) throw new Error("Cheongun DB required")
+  if (!process.env.DATABASE_URL?.includes("exampleprojectref0001")) throw new Error("Cheongun DB required")
   const db = new PrismaClient()
   let fixture: any
   try {

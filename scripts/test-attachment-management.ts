@@ -287,10 +287,10 @@ type FixtureTenant = {
 
 function dbRefGuard() {
   const databaseUrl = process.env.DATABASE_URL ?? ""
-  if (!databaseUrl.includes("zgjoiyqtfivywajygevj")) {
-    throw new Error("test:attachment-management actual DB checks require Cheongun Supabase DATABASE_URL (zgjoiyqtfivywajygevj).")
+  if (!databaseUrl.includes("exampleprojectref0001")) {
+    throw new Error("test:attachment-management actual DB checks require Cheongun Supabase DATABASE_URL (exampleprojectref0001).")
   }
-  if (databaseUrl.includes("rkglajpajtuavmptidur")) {
+  if (databaseUrl.includes("exampleprojectref0002")) {
     throw new Error("CNS Supabase project ref detected in DATABASE_URL; aborting F20 attachment test.")
   }
 }
