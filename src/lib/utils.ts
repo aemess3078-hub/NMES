@@ -1,6 +1,6 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { UserError, isSafeUserMessage, sanitizeForLog } from '@/lib/errors/user-error';
+import { UserError, isSafeUserMessage, sanitizeForLog } from './errors/user-error';
 
 /**
  * Tailwind CSS 클래스 병합 유틸리티

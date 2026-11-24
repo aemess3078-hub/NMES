@@ -31,7 +31,7 @@ const internal = [
   "Invalid `prisma.item.delete()` invocation: Foreign key constraint failed on the field: `Item_id_fkey`",
   "Unique constraint failed on the fields: (`tenantId`,`txNo`)",
   "connect ECONNREFUSED 127.0.0.1:5432",
-  "Can't reach database server at `db.abcdefghijklmnopqrst.supabase.co:5432`",
+  "Can't reach database server at `db.short.supabase.co:5432`",
   "relation \"WorkOrder\" does not exist",
   "P2003",
   "duplicate key value violates unique constraint \"Lot_pkey\"",
