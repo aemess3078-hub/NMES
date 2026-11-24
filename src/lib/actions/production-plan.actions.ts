@@ -12,7 +12,8 @@ import { cancelProductionPlanForTenant } from "@/lib/production-plan-cancel.serv
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
 import { lockProductionPlanItemsForUpdate, lockSalesOrderItemsForUpdate, withQuantityTransactionRetry } from "@/lib/quantity-concurrency"
 import { assertPlannedQtyCoversWorkOrders, assertWithinOrderCapacity, classifyProduction } from "@/lib/production-quantity-model"
-import { sumActiveAllocationByOrderItem } from "@/lib/production-allocation.server"
+import { sumActiveAllocationByOrderItem, sumReplenishmentReservedByOrderItem } from "@/lib/production-allocation.server"
+import { loadReplenishmentStatus } from "@/lib/production-replenishment.server"
 import { UserError } from "@/lib/errors/user-error"
 import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-result"
 import { ZERO_QTY, formatScaledQty, toScaledQty } from "@/lib/quantity-scale"
@@ -42,6 +43,8 @@ export type PlanWithDetails = {
     productionKind: "ORDER" | "ORDER_EXTRA" | "STOCK" | null
     allocatedQty: any | null // Decimal
     extraReason: string | null
+    replenishOfPlanItemId: string | null
+    replenishReason: string | null
     plannedQty: any // Decimal
     note: string | null
     item: { id: string; code: string; name: string; itemType: string }
@@ -498,6 +501,8 @@ async function updatePlanImpl(id: string, data: CreatePlanInput) {
               productionKind: true,
               allocatedQty: true,
               extraReason: true,
+              replenishOfPlanItemId: true,
+              replenishments: { select: { id: true, plan: { select: { status: true } } } },
               workOrders: { select: { id: true, plannedQty: true, status: true } },
               salesOrderItem: {
                 select: {
@@ -540,6 +545,9 @@ async function updatePlanImpl(id: string, data: CreatePlanInput) {
       const existingById = new Map(existing.items.map((row) => [row.id, row]))
       for (const deleteId of reconciliation.deleteIds) {
         const row = existingById.get(deleteId)
+        if (row && row.replenishments.some((r) => r.plan.status !== "CANCELLED")) {
+          throw new UserError("보충생산 계획이 연결된 생산계획 품목은 삭제할 수 없습니다. 보충생산 계획을 먼저 취소해 주세요.", "PLAN_ITEM_HAS_REPLENISHMENT")
+        }
         if (row && row.workOrders.some((wo) => wo.status !== "CANCELLED")) {
           throw new UserError("작업지시가 연결된 생산계획 품목은 삭제할 수 없습니다. 작업지시를 먼저 정리해 주세요.", "PLAN_ITEM_HAS_WORK_ORDERS")
         }
@@ -557,7 +565,16 @@ async function updatePlanImpl(id: string, data: CreatePlanInput) {
         const sums = await sumActiveAllocationByOrderItem(tx, tenantId, [orderItemId], {
           excludePlanItemIds: existing.items.filter((row) => row.salesOrderItemId === orderItemId).map((row) => row.id),
         })
-        allocatedByOthers.set(orderItemId, sums.get(orderItemId) ?? ZERO_QTY)
+        const reserved = await sumReplenishmentReservedByOrderItem(tx, tenantId, [orderItemId])
+        allocatedByOthers.set(orderItemId, (sums.get(orderItemId) ?? ZERO_QTY) + (reserved.get(orderItemId) ?? ZERO_QTY))
+      }
+      // 보충생산 계획 품목: 수량은 원본의 보충 가능수량(자기 자신 제외) 안에서만 바꿀 수 있고 여유수량은 둘 수 없다.
+      const replenishLimit = new Map<string, bigint>()
+      for (const rowId of reconciliation.updateIds) {
+        const row = existingById.get(rowId)
+        if (!row?.replenishOfPlanItemId) continue
+        const st = (await loadReplenishmentStatus(tx, tenantId, [row.replenishOfPlanItemId], { excludePlanItemId: rowId })).get(row.replenishOfPlanItemId)
+        replenishLimit.set(rowId, st?.outstandingQty ?? ZERO_QTY)
       }
 
       for (const productionPlanItemId of reconciliation.updateIds) {
@@ -565,7 +582,17 @@ async function updatePlanImpl(id: string, data: CreatePlanInput) {
           (candidate) => candidate.productionPlanItemId?.trim() === productionPlanItemId
         )!
         const row = existingById.get(productionPlanItemId)!
-        const quantityData = resolveUpdatedQuantities(row, item, allocatedByOthers.get(row.salesOrderItemId ?? "") ?? ZERO_QTY)
+        if (row.replenishOfPlanItemId) {
+          const newQty = toScaledQty(item.plannedQty, "계획수량")
+          if (newQty > (replenishLimit.get(productionPlanItemId) ?? ZERO_QTY)) {
+            throw new UserError(`보충생산 수량이 원본의 보충 가능 수량(${formatScaledQty(replenishLimit.get(productionPlanItemId) ?? ZERO_QTY)})을 초과합니다.`, "REPLENISH_OVER_SHORTFALL")
+          }
+          if (item.allocatedQty != null && toScaledQty(item.allocatedQty, "충당수량") !== newQty) {
+            throw new UserError("보충생산 계획은 여유수량을 둘 수 없습니다. 계획수량과 충당수량은 같아야 합니다.", "REPLENISH_NO_EXTRA")
+          }
+        }
+        const itemForQty = row.replenishOfPlanItemId ? { ...item, allocatedQty: item.plannedQty, extraReason: null } : item
+        const quantityData = resolveUpdatedQuantities(row, itemForQty, row.replenishOfPlanItemId ? ZERO_QTY : (allocatedByOthers.get(row.salesOrderItemId ?? "") ?? ZERO_QTY))
         await tx.productionPlanItem.update({
           where: { id: productionPlanItemId },
           data: {

@@ -17,7 +17,7 @@ import { createHash } from "node:crypto"
 import { REQUEST_ID_PATTERN } from "@/lib/services/receiving-request.service"
 import { lockSalesOrderItemsForUpdate, withQuantityTransactionRetry } from "@/lib/quantity-concurrency"
 import { assertWithinOrderCapacity, classifyProduction } from "@/lib/production-quantity-model"
-import { sumActiveAllocationByOrderItem } from "@/lib/production-allocation.server"
+import { sumActiveAllocationByOrderItem, sumReplenishmentReservedByOrderItem } from "@/lib/production-allocation.server"
 import { ZERO_QTY, formatScaledQty } from "@/lib/quantity-scale"
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
@@ -397,6 +397,7 @@ export async function checkInventoryForSalesOrder(
   })
 
   const allocationByOrderItem = await sumActiveAllocationByOrderItem(prisma as never, tenantId, order.items.map((i) => i.id))
+  const replenishReservedByOrderItem = await sumReplenishmentReservedByOrderItem(prisma as never, tenantId, order.items.map((i) => i.id))
   const stockMap = new Map<string, number>()
   for (const b of balances) {
     stockMap.set(b.itemId, (stockMap.get(b.itemId) ?? 0) + Number(b.qtyAvailable))
@@ -410,7 +411,7 @@ export async function checkInventoryForSalesOrder(
     const shippableQty = Math.min(remainingQty, availableStock)
     const shortageQty = Math.max(0, remainingQty - availableStock)
     const allocatedPlanQty = Number(formatScaledQty(allocationByOrderItem.get(soi.id) ?? ZERO_QTY))
-    const requestableQty = Math.max(0, orderedQty - allocatedPlanQty)
+    const requestableQty = Math.max(0, orderedQty - allocatedPlanQty - Number(formatScaledQty(replenishReservedByOrderItem.get(soi.id) ?? ZERO_QTY)))
 
     return {
       salesOrderItemId: soi.id,
@@ -738,6 +739,8 @@ export async function requestProductionFromSalesOrder(
         await lockSalesOrderItemsForUpdate(tx, tenantId, items.map((item) => item.salesOrderItemId))
         const orderItems = new Map(order.items.map((item) => [item.id, item]))
         const otherAllocated = await sumActiveAllocationByOrderItem(tx, tenantId, items.map((item) => item.salesOrderItemId))
+        // 폐기 확정 부족분은 보충생산 의뢰 몫이다(원본 연결 없이 일반 의뢰가 가져가지 않도록 제외).
+        const replenishReserved = await sumReplenishmentReservedByOrderItem(tx, tenantId, items.map((item) => item.salesOrderItemId))
 
         const planItems = items.map((input) => {
           const orderItem = orderItems.get(input.salesOrderItemId)
@@ -751,7 +754,7 @@ export async function requestProductionFromSalesOrder(
           })
           assertWithinOrderCapacity({
             orderedQty: orderItem.qty,
-            otherAllocatedQty: otherAllocated.get(input.salesOrderItemId) ?? ZERO_QTY,
+            otherAllocatedQty: (otherAllocated.get(input.salesOrderItemId) ?? ZERO_QTY) + (replenishReserved.get(input.salesOrderItemId) ?? ZERO_QTY),
             requestedAllocatedQty: classified.allocatedQty,
             itemLabel: orderItem.item.code,
           })

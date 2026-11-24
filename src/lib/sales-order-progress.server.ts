@@ -6,6 +6,7 @@ import { kstDaysUntil, toKstDateKey } from "@/lib/date/kst"
 import { computeProductionOutputQty } from "@/lib/actions/production-progress.service"
 import type { ProductionProgressOperationInput } from "@/lib/actions/production-progress.types"
 import { summarizeOrderItem, type PlanItemQuantityInput } from "@/lib/production-quantity-model"
+import { loadPlanItemWipQuantities } from "@/lib/production-wip-quantity.server"
 
 export type SalesOrderProductionDisplayStatus =
   | "NOT_PLANNED"
@@ -40,6 +41,8 @@ export type SalesOrderProgressItem = {
   producedQty: number
   /** 수주에 충당하기로 한 계획 수량(취소 제외, 재고생산 제외) */
   allocatedPlanQty: number
+  /** 폐기 확정으로 회복 불가능해진 충당 부족수량(보충생산 계획이 채울 몫 포함) */
+  unrecoveredShortfallQty: number
   /** 여유 생산 계획 수량 */
   extraQty: number
   /** 실제 수주에 충당된 완료 수량(양품 ∧ 충당 상한 이내) */
@@ -282,6 +285,9 @@ export async function getSalesOrderProgressForTenant(params: {
       : [],
   ])
 
+  // 최종 양품(재작업 회복 양품 포함, 이중 집계 없음)과 폐기 확정 수량: 재공(WipUnit) 기준
+  const wipQuantities = await loadPlanItemWipQuantities(prisma, params.tenantId, activePlanItems.map((planItem) => planItem.id))
+
   const planItemsBySalesOrderItem = new Map<string, typeof activePlanItems>()
   for (const planItem of activePlanItems) {
     if (!planItem.salesOrderItemId) continue
@@ -361,13 +367,8 @@ export async function getSalesOrderProgressForTenant(params: {
       plannedQty: planItem.plannedQty,
       allocatedQty: planItem.allocatedQty,
       cancelled: false,
-      producedGoodQty: sum(
-        planItem.workOrders
-          .filter((workOrder) => workOrder.status !== WorkOrderStatus.CANCELLED)
-          .map((workOrder) =>
-            computeProductionOutputQty(mapOperationsForProgress(operationsByWorkOrder.get(workOrder.id) ?? []))
-          )
-      ),
+      producedGoodQty: wipQuantities.get(planItem.id)?.finalGoodQty ?? 0,
+      scrappedQty: wipQuantities.get(planItem.id)?.scrappedQty ?? 0,
     }))
     const quantities = summarizeOrderItem({ orderedQty: item.qty, shippedQty: item.shippedQty, planItems: quantityInputs })
     const producedQty = quantities.producedQty
@@ -389,6 +390,7 @@ export async function getSalesOrderProgressForTenant(params: {
       workOrderQty,
       producedQty,
       allocatedPlanQty: quantities.allocatedPlanQty,
+      unrecoveredShortfallQty: quantities.unrecoveredShortfallQty,
       extraQty: quantities.extraQty,
       allocatedCompletedQty: quantities.allocatedCompletedQty,
       productionProgressRate: quantities.productionProgressRate,

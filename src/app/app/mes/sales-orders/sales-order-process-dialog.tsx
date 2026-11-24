@@ -33,6 +33,7 @@ import {
   getWarehouses,
   type AvailableFinishedGoodsLot,
 } from "@/lib/actions/shipment.actions"
+import { getReplenishmentCandidates, requestReplenishmentProduction, type ReplenishmentCandidate } from "@/lib/actions/replenishment.actions"
 import type { SalesOrderRow } from "./columns"
 
 interface SalesOrderProcessDialogProps {
@@ -65,6 +66,11 @@ export function SalesOrderProcessDialog({
   const [productionError, setProductionError] = useState<string | null>(null)
   // 같은 의뢰를 더블클릭·재시도해도 한 번만 처리되도록 서버에 보내는 요청 식별자
   const requestIdRef = useRef<string>("")
+  // 보충생산(R-1): 폐기 확정으로 부족해진 수량. 키: 원본 생산계획 품목 ID
+  const [replenishRows, setReplenishRows] = useState<ReplenishmentCandidate[]>([])
+  const [replenishInput, setReplenishInput] = useState<Record<string, { qty: string; reason: string }>>({})
+  const [replenishError, setReplenishError] = useState<string | null>(null)
+  const replenishRequestIdRef = useRef<string>("")
 
   // 다이얼로그 오픈 시 재고 + 창고 목록 로드, 기본 창고 자동 선택
   useEffect(() => {
@@ -76,6 +82,10 @@ export function SalesOrderProcessDialog({
     setShipmentError(null)
     setExtraByItem({})
     setProductionError(null)
+    setReplenishError(null)
+    setReplenishInput({})
+    replenishRequestIdRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `rep-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    getReplenishmentCandidates(salesOrder.id).then((res) => setReplenishRows(res.success ? res.data : []))
     requestIdRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
     Promise.all([
       checkInventoryForSalesOrder(salesOrder.id, tenantId),
@@ -163,6 +173,35 @@ export function SalesOrderProcessDialog({
       } catch (e) {
         setShipmentError(e instanceof Error ? e.message : "출하요청 생성 중 오류가 발생했습니다.")
       }
+    })
+  }
+
+  const replenishItems = replenishRows.filter((r) => r.outstandingQty > 0)
+  const handleReplenishment = () => {
+    setReplenishError(null)
+    const payload = replenishItems.map((r) => {
+      const input = replenishInput[r.planItemId]
+      const qty = input && input.qty.trim() !== "" ? Number(input.qty) : r.outstandingQty
+      return { planItemId: r.planItemId, qty, reason: input?.reason ?? "" }
+    })
+    if (payload.some((p) => !Number.isFinite(p.qty) || p.qty <= 0)) {
+      setReplenishError("보충생산 수량은 0보다 큰 숫자로 입력해 주세요.")
+      return
+    }
+    if (payload.some((p) => p.reason.trim() === "")) {
+      setReplenishError("보충생산 사유를 입력해 주세요.")
+      return
+    }
+    startTransition(async () => {
+      const res = await requestReplenishmentProduction(salesOrder.id, payload, siteId, { requestId: replenishRequestIdRef.current })
+      if (!res.success) {
+        setReplenishError(res.error)
+        return
+      }
+      alert(`보충생산 계획 ${res.data.planNo} 이(가) ${res.data.replayed ? "이미 생성되어 있습니다." : "생성되었습니다."}`)
+      router.refresh()
+      onOpenChange(false)
+      router.push(`/app/mes/production-plan?salesOrderId=${encodeURIComponent(salesOrder.id)}`)
     })
   }
 
@@ -479,6 +518,68 @@ export function SalesOrderProcessDialog({
                   </Button>
                 </>
               )}
+            </div>
+          )}
+
+          {/* 보충생산 (폐기 확정으로 부족해진 수량) */}
+          {!loading && replenishItems.length > 0 && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50/50 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-600" />
+                <span className="text-[14px] font-medium text-rose-800">폐기 확정으로 부족 — 보충생산 가능</span>
+                <Badge variant="outline" className="text-[12px] bg-rose-100 text-rose-700 border-rose-200">
+                  {replenishItems.length}건
+                </Badge>
+              </div>
+              <div className="text-[13px] text-rose-700">
+                폐기가 확정된 수량(여유 생산분이 먼저 흡수)만큼만 보충할 수 있습니다. 재작업·보류·외주 진행 중인 수량은 제외됩니다. 최초 생산계획은 수정되지 않습니다.
+              </div>
+              <div className="space-y-2">
+                {replenishItems.map((r) => {
+                  const input = replenishInput[r.planItemId] ?? { qty: "", reason: "" }
+                  return (
+                    <div key={r.planItemId} className="rounded-md border border-rose-200 bg-white p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-3 text-[14px]">
+                        <span className="font-medium">{r.itemName} <span className="text-[13px] text-muted-foreground">({r.planNo}{r.isReplenishment ? " · 보충" : ""})</span></span>
+                        <span className="text-muted-foreground">
+                          폐기 {formatQuantity(r.scrappedQty)} · 부족 {formatQuantity(r.shortfallQty)} · 이미 요청 {formatQuantity(r.requestedQty)} ·{" "}
+                          <strong className="text-foreground">보충 가능 {formatQuantity(r.outstandingQty)}</strong> {r.uom}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-[120px_1fr] gap-2 items-center">
+                        <Input
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder={String(r.outstandingQty)}
+                          aria-label={`${r.itemName} 보충생산 수량`}
+                          value={input.qty}
+                          onChange={(e) => setReplenishInput((prev) => ({ ...prev, [r.planItemId]: { ...input, qty: e.target.value } }))}
+                          className="h-9 text-[14px]"
+                        />
+                        <Input
+                          placeholder="보충생산 사유 (필수)"
+                          aria-label={`${r.itemName} 보충생산 사유`}
+                          value={input.reason}
+                          maxLength={200}
+                          onChange={(e) => setReplenishInput((prev) => ({ ...prev, [r.planItemId]: { ...input, reason: e.target.value } }))}
+                          className="h-9 text-[14px]"
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              {replenishError && (
+                <div role="alert" className="flex items-start gap-1.5 rounded-md bg-red-50 border border-red-200 px-3 py-2 text-[13px] text-red-700">
+                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                  {replenishError}
+                </div>
+              )}
+              <Button size="sm" variant="outline" className="gap-1.5 border-rose-400 text-rose-800 hover:bg-rose-100" onClick={handleReplenishment} disabled={isPending}>
+                <Factory className="h-3.5 w-3.5" />
+                보충생산 의뢰
+              </Button>
             </div>
           )}
 

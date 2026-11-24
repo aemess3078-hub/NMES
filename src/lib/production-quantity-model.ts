@@ -8,6 +8,11 @@
  *  - 수주 충당률 = Σ min(양품 완료수량, 충당 상한) ÷ 수주수량 (재고생산·여유분·불량·취소계획 제외, 100% 상한)
  *  - 생산완료(충당 완료)와 출하완료(출하수량)는 별개다.
  *
+ * 보충생산(R-1): 폐기 확정으로 회복할 수 없게 된 충당 부족수량(shortfall)은 "계획수량 - 충당수량 = 여유수량"이 먼저 흡수하고,
+ *  남는 만큼만 부족수량이다(shortfall = clamp(폐기 확정 - 여유, 0, 충당수량)). 수주 충당 가능량 계산에는 최초 충당수량에서
+ *  부족수량을 뺀 "유효 충당"을 쓴다. 최초 생산계획·충당수량 이력은 수정하지 않고, 부족분은 보충생산 계획(원본 연결)이 따로 채운다.
+ *  재작업·보류·외주 진행 중인 수량은 폐기가 아니므로 부족수량에 들어가지 않는다.
+ *
  * 미분류(kind = null) 기존 데이터: 수주 연결 행이면 계획수량 전체를 충당 상한으로 본다(보수적 — 새 의뢰가 초과 계획을 더 키우지 못하게).
  */
 import { QuantityFormatError, ZERO_QTY, formatScaledQty, toScaledQty } from "./quantity-scale"
@@ -33,6 +38,8 @@ export type PlanItemQuantityInput = {
   cancelled: boolean
   /** 이 계획 품목에 연결된(취소되지 않은) 작업지시들의 양품 완료수량 합계 */
   producedGoodQty: unknown
+  /** 폐기 확정 수량(재작업·보류·외주 진행 중인 수량 제외). 생략하면 0 */
+  scrappedQty?: unknown
 }
 
 const ZERO = ZERO_QTY
@@ -56,6 +63,21 @@ export function allocationCap(item: Pick<PlanItemQuantityInput, "kind" | "salesO
   if (item.kind === "STOCK" || !item.salesOrderItemId) return ZERO
   if (item.kind === null) return scaled(item.plannedQty, "계획수량")
   return scaled(item.allocatedQty, "충당수량")
+}
+
+/** 폐기 확정으로 회복할 수 없게 된 충당 부족수량. 여유수량이 먼저 흡수한다. */
+export function unrecoveredShortfall(item: Pick<PlanItemQuantityInput, "kind" | "salesOrderItemId" | "plannedQty" | "allocatedQty" | "cancelled" | "scrappedQty">): bigint {
+  const cap = allocationCap(item)
+  if (cap <= ZERO) return ZERO
+  const planned = scaled(item.plannedQty, "계획수량")
+  const extra = maxOf(ZERO, planned - cap)
+  const scrapped = maxOf(ZERO, scaled(item.scrappedQty ?? 0, "폐기수량"))
+  return minOf(cap, maxOf(ZERO, scrapped - extra))
+}
+
+/** 수주 충당 가능량 계산용 유효 충당 = 충당수량 - 부족수량(보충생산이 채울 몫은 새 계획이 가진다). */
+export function effectiveAllocationCap(item: Pick<PlanItemQuantityInput, "kind" | "salesOrderItemId" | "plannedQty" | "allocatedQty" | "cancelled" | "scrappedQty">): bigint {
+  return allocationCap(item) - unrecoveredShortfall(item)
 }
 
 export type PlanItemQuantities = {
@@ -92,8 +114,10 @@ export function summarizePlanItem(item: PlanItemQuantityInput): PlanItemQuantiti
 
 export type OrderItemQuantities = {
   orderedQty: number
-  /** 취소되지 않은 계획 품목이 수주에 충당하기로 한 수량 합계 */
+  /** 취소되지 않은 계획 품목이 수주에 충당하기로 한 수량 합계(폐기 확정으로 회복 불가한 부족분은 뺀 유효 충당) */
   allocatedPlanQty: number
+  /** 폐기 확정으로 회복 불가능해진 충당 부족수량 합계(보충생산 계획이 채울 몫 포함) */
+  unrecoveredShortfallQty: number
   /** 아직 생산의뢰·충당 계획에 올리지 않은 수주 잔량(0 이상) */
   remainingRequestableQty: number
   plannedQty: number
@@ -115,6 +139,7 @@ export function summarizeOrderItem(input: { orderedQty: unknown; shippedQty: unk
   const shipped = scaled(input.shippedQty, "출하수량")
   const seen = new Set<string>()
   let allocatedPlan = ZERO
+  let shortfallTotal = ZERO
   let planned = ZERO
   let extra = ZERO
   let produced = ZERO
@@ -124,7 +149,8 @@ export function summarizeOrderItem(input: { orderedQty: unknown; shippedQty: unk
     seen.add(item.id)
     if (item.cancelled) continue
     const row = summarizePlanItem(item)
-    allocatedPlan += scaled(row.allocatedQty, "충당수량")
+    allocatedPlan += effectiveAllocationCap(item)
+    shortfallTotal += unrecoveredShortfall(item)
     planned += scaled(row.plannedQty, "계획수량")
     extra += scaled(row.extraQty, "여유수량")
     produced += scaled(row.producedQty, "완료수량")
@@ -136,6 +162,7 @@ export function summarizeOrderItem(input: { orderedQty: unknown; shippedQty: unk
   return {
     orderedQty: toNumber(ordered),
     allocatedPlanQty: toNumber(allocatedPlan),
+    unrecoveredShortfallQty: toNumber(shortfallTotal),
     remainingRequestableQty: toNumber(maxOf(ZERO, ordered - allocatedPlan)),
     plannedQty: toNumber(planned),
     extraQty: toNumber(extra),

@@ -180,6 +180,8 @@ export function PlanFormSheet({
           allocatedQty: item.allocatedQty != null ? Number(item.allocatedQty) : null,
           extraReason: item.extraReason ?? "",
           productionKind: item.productionKind ?? null,
+          replenishOfPlanItemId: item.replenishOfPlanItemId ?? null,
+          replenishReason: item.replenishReason ?? null,
           note: item.note ?? "",
         })),
       })
@@ -599,6 +601,13 @@ export function PlanFormSheet({
                               }
                               if (!row.productionKind) {
                                 return <p className="mt-1 text-[12px] text-amber-700">수주 연결 · 미분류(기존 데이터)</p>
+                              }
+                              if (row.replenishOfPlanItemId) {
+                                return (
+                                  <p className="mt-1 text-[12px] text-muted-foreground">
+                                    보충생산 · 수주 충당 {Number(row.allocatedQty ?? 0)}{row.replenishReason ? ` · 사유: ${row.replenishReason}` : ""}
+                                  </p>
+                                )
                               }
                               const allocated = Number(row.allocatedQty ?? 0)
                               const extra = Math.max(0, Number(row.plannedQty ?? 0) - allocated)

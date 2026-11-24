@@ -2232,6 +2232,9 @@ model ProductionPlanItem {
   // 수주에 충당하기로 한 수량(상한). 여유수량 = plannedQty - allocatedQty.
   allocatedQty     Decimal?        @db.Decimal(18, 6)
   extraReason      String?
+  // R-1 보충생산: 폐기 확정으로 부족해진 수량을 채우는 새 계획 품목이 원본 계획 품목을 가리킨다. 원본의 수량·충당 이력은 수정하지 않는다.
+  replenishOfPlanItemId String?
+  replenishReason       String?
 
   plan           ProductionPlan  @relation(fields: [planId], references: [id])
   item           Item            @relation(fields: [itemId], references: [id])
@@ -2239,11 +2242,14 @@ model ProductionPlanItem {
   routing        Routing?        @relation(fields: [routingId], references: [id])
   workOrders     WorkOrder[]
   salesOrderItem SalesOrderItem? @relation(fields: [salesOrderItemId], references: [id])
+  replenishOf    ProductionPlanItem?  @relation("PlanItemReplenishment", fields: [replenishOfPlanItemId], references: [id], onDelete: Restrict)
+  replenishments ProductionPlanItem[] @relation("PlanItemReplenishment")
 
   @@unique([planId, itemId])
   @@index([planId])
   @@index([itemId])
   @@index([salesOrderItemId])
+  @@index([replenishOfPlanItemId])
 }
 
 model CodeGroup {

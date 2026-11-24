@@ -107,11 +107,23 @@ export async function cancelProductionPlanForTenant(params: {
     planForLock.items.map((item) => item.id)
   )
 
+  // 보충생산 계획이 연결된 원본 계획은 취소할 수 없다(원본의 부족 수량 근거가 사라지므로 보충생산 계획을 먼저 취소한다).
+  const activeReplenishments = await params.tx.productionPlanItem.count({
+    where: {
+      replenishOfPlanItemId: { in: planForLock.items.map((item) => item.id) },
+      plan: { tenantId: params.tenantId, status: { not: PlanStatus.CANCELLED } },
+    },
+  })
+  if (activeReplenishments > 0) {
+    throw new Error("보충생산 계획이 연결된 생산계획은 취소할 수 없습니다. 보충생산 계획을 먼저 취소해 주세요.")
+  }
+
   const plan = await assertProductionPlanCancelable({
     tx: params.tx,
     planId: params.planId,
     tenantId: params.tenantId,
   })
+
 
   const linkedSalesOrderIds = Array.from(
     new Set(

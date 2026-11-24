@@ -12,6 +12,8 @@ export const planItemFormSchema = z.object({
   allocatedQty: z.number().nonnegative().optional().nullable(),
   extraReason: z.string().max(200, "여유 생산 사유는 200자 이하로 입력하세요").optional().nullable(),
   productionKind: z.enum(["ORDER", "ORDER_EXTRA", "STOCK"]).optional().nullable(),
+  replenishOfPlanItemId: z.string().optional().nullable(),
+  replenishReason: z.string().optional().nullable(),
   note: z.string().optional().nullable(),
 })
 
