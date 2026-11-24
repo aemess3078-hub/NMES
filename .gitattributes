@@ -1,0 +1,4 @@
+# Prisma checksums every migration.sql byte-for-byte. Keep LF on every platform so a Windows checkout
+# (core.autocrlf=true) never produces a different checksum than the one recorded in the database.
+prisma/migrations/**/migration.sql text eol=lf
+prisma/migrations/migration_lock.toml text eol=lf
