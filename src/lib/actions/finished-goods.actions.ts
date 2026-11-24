@@ -37,6 +37,8 @@ export type WorkOrderForReceipt = {
   site: { id: string; name: string }
   totalGoodQty: number
   receiptBasisQty: number
+  /** 재작업 중이라 입고에서 보류된 수량(재작업 종결 후 양품 복귀분은 추가 입고 가능, 폐기분은 제외) */
+  reworkHoldQty: number
   totalReceiptQty: number
   pendingQty: number
   isWipTracked: boolean
@@ -85,7 +87,7 @@ type ReceiptQuantitySource = {
     sourceProductionResultId: string | null
     qty: unknown
     status: string
-    movements: { movementType: string; relatedWipUnitId: string | null }[]
+    movements: { movementType: string; relatedWipUnitId: string | null; qty?: unknown; sourceType?: string | null }[]
     relatedMovements: { id: string }[]
   }[]
 }
@@ -122,6 +124,7 @@ function calculateReceiptQuantity(source: ReceiptQuantitySource) {
   return {
     totalGoodQty,
     receiptBasisQty,
+    reworkHoldQty: status.reworkHoldQty,
     totalReceiptQty: status.totalReceiptQty,
     pendingQty,
     isWipTracked: status.isWipTracked,
@@ -141,7 +144,8 @@ export async function getWorkOrdersForReceipt(
   tenantId: string
 ): Promise<WorkOrderForReceipt[]> {
   const workOrders = await prisma.workOrder.findMany({
-    where: { tenantId, status: "COMPLETED" },
+    // 재작업 복귀로 후속공정이 재개된 작업지시는 IN_PROGRESS 로 돌아가지만, 이미 최종공정을 끝낸 양품은 계속 입고할 수 있다.
+    where: { tenantId, status: { in: ["COMPLETED", "IN_PROGRESS"] } },
     include: {
       item: { select: { id: true, code: true, name: true, uom: true, itemType: true } },
       site: { select: { id: true, name: true } },
@@ -177,8 +181,9 @@ export async function getWorkOrdersForReceipt(
           qty: true,
           status: true,
           movements: {
-            where: { movementType: "REWORK" },
-            select: { movementType: true, relatedWipUnitId: true },
+            // REWORK(재작업 분리) + MERGE(재작업 양품 복귀: 입고 가능 수량 비정합 판정에 사용)
+            where: { movementType: { in: ["REWORK", "MERGE"] } },
+            select: { movementType: true, relatedWipUnitId: true, qty: true, sourceType: true },
           },
           relatedMovements: {
             where: { movementType: "REWORK" },
@@ -191,8 +196,12 @@ export async function getWorkOrdersForReceipt(
     orderBy: { updatedAt: "desc" },
   })
 
-  return Promise.all(workOrders.map(async (wo) => {
-    const receiptQuantity = calculateReceiptQuantity(wo)
+  const receivable = workOrders
+    .map((wo) => ({ wo, receiptQuantity: calculateReceiptQuantity(wo) }))
+    // 진행 중 작업지시는 최종공정을 완료한 양품(완료 root)이 있을 때만 입고 대상으로 본다.
+    .filter(({ wo, receiptQuantity }) => wo.status === "COMPLETED" || (receiptQuantity.isWipTracked && receiptQuantity.receiptBasisQty > 0))
+
+  return Promise.all(receivable.map(async ({ wo, receiptQuantity }) => {
     const latestRootWipUnit = receiptQuantity.rootWipUnits[0] ?? null
 
     const qualityRelease = await getWorkOrderQualityReleaseStatus(prisma, {
@@ -211,6 +220,7 @@ export async function getWorkOrdersForReceipt(
       site: wo.site,
       totalGoodQty: receiptQuantity.totalGoodQty,
       receiptBasisQty: receiptQuantity.receiptBasisQty,
+      reworkHoldQty: receiptQuantity.reworkHoldQty,
       totalReceiptQty: receiptQuantity.totalReceiptQty,
       pendingQty: receiptQuantity.pendingQty,
       isWipTracked: receiptQuantity.isWipTracked,
@@ -322,8 +332,8 @@ export async function createFinishedGoodsReceiptAction(
               status: true,
               lotId: true,
               movements: {
-                where: { movementType: "REWORK" },
-                select: { movementType: true, relatedWipUnitId: true },
+                where: { movementType: { in: ["REWORK", "MERGE"] } },
+                select: { movementType: true, relatedWipUnitId: true, qty: true, sourceType: true },
               },
               relatedMovements: {
                 where: { movementType: "REWORK" },

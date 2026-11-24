@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { OperationStatus, Prisma, WipUnitStatus, WorkOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { headers } from "next/headers"
+import { getGoodQtySoFarForRoot } from "@/lib/actions/rework-return.helpers"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { createLoginHistoryLog } from "@/lib/login-history"
 import {
@@ -572,7 +573,19 @@ export async function getPopWorkQueueRows(tenantId: string): Promise<PopWorkQueu
     ).map((w) => w.workOrderId)
   )
 
+  // 외주출고(OUTSOURCED)·외주입고 검사대기(RECEIVED) 재공이 있는 공정은 POP 작업/실적 등록을 막는다(외주는 외주관리 화면에서 처리).
+  const outsourcedByOperation = new Map<string, "OUTSOURCED" | "RECEIVED">()
+  for (const w of await prisma.wipUnit.findMany({
+    where: { tenantId, workOrderId: { in: Array.from(new Set(operations.map((o) => o.workOrder.id))) }, status: { in: ["OUTSOURCED", "RECEIVED"] } },
+    select: { workOrderOperationId: true, status: true },
+  })) {
+    const prev = outsourcedByOperation.get(w.workOrderOperationId)
+    if (prev !== "OUTSOURCED") outsourcedByOperation.set(w.workOrderOperationId, w.status as "OUTSOURCED" | "RECEIVED")
+  }
+
   return operations.flatMap((operation): PopWorkQueueRow[] => {
+    const outsourceState = outsourcedByOperation.get(operation.id) ?? null
+    const outsourceLabel = outsourceState === "OUTSOURCED" ? "외주 진행 중" : outsourceState === "RECEIVED" ? "외주 검사 대기" : null
     const previousOperations = operation.workOrder.operations.filter(
       (candidate) => candidate.seq < operation.seq
     )
@@ -581,7 +594,7 @@ export async function getPopWorkQueueRows(tenantId: string): Promise<PopWorkQueu
     )
     const materialIssuanceReady = issuedWorkOrderIds.has(operation.workOrder.id)
     const operationCanWork =
-      (operation.status === "IN_PROGRESS" || previousCompleted) && materialIssuanceReady
+      (operation.status === "IN_PROGRESS" || previousCompleted) && materialIssuanceReady && outsourceState === null
     const materialLotQty = operation.workOrder.materialLots.reduce(
       (sum, lot) => sum + Number(lot.qty),
       0
@@ -629,7 +642,9 @@ export async function getPopWorkQueueRows(tenantId: string): Promise<PopWorkQueu
             canWork,
             materialIssuanceReady,
             availabilityLabel:
-              assignment.status === "IN_PROGRESS"
+              outsourceLabel
+                ? outsourceLabel
+                : assignment.status === "IN_PROGRESS"
                 ? "진행중"
                 : !materialIssuanceReady
                   ? "자재출고 대기"
@@ -654,7 +669,9 @@ export async function getPopWorkQueueRows(tenantId: string): Promise<PopWorkQueu
       canWork: operationCanWork,
       materialIssuanceReady,
       availabilityLabel:
-        operation.status === "IN_PROGRESS"
+        outsourceLabel
+          ? outsourceLabel
+          : operation.status === "IN_PROGRESS"
           ? "진행중"
           : !materialIssuanceReady
             ? "자재출고 대기"
@@ -748,20 +765,18 @@ export async function getOperationDetail(operationId: string, assignmentId?: str
           },
         },
         orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
-        select: { qty: true },
+        select: { id: true, qty: true, createdAt: true },
       })
     : null
 
-  const goodSoFarAgg = rootWipForDisplay
-    ? await prisma.productionResult.aggregate({
-        where: { workOrderOperationId: operation.id },
-        _sum: { goodQty: true },
-      })
+  // 재작업 복귀 root 는 복귀 이후 실적만 차감한다(getGoodQtySoFarForRoot).
+  const goodSoFarQty = rootWipForDisplay
+    ? await getGoodQtySoFarForRoot(prisma, operation.id, rootWipForDisplay)
     : null
 
   const availableWipQty =
     rootWipForDisplay !== null
-      ? Math.max(0, Number(rootWipForDisplay.qty) - Number(goodSoFarAgg?._sum?.goodQty ?? 0))
+      ? Math.max(0, Number(rootWipForDisplay.qty) - Number(goodSoFarQty ?? 0))
       : null
 
   const materialSufficiency = await getWorkOrderMaterialSufficiency(prisma, {
@@ -1023,11 +1038,9 @@ export async function submitProductionResult(
       let wipExhaustedAfterThisResult = false
       if (rootWip && lockedRootWip) {
         const rootQtyScaled = toScaledQty(lockedRootWip.qty, "이동 가능 수량", { allowZero: true })
-        const goodAgg = await tx.productionResult.aggregate({
-          where: { workOrderOperationId },
-          _sum: { goodQty: true },
-        })
-        const goodSoFarScaled = toScaledQty(goodAgg._sum.goodQty ?? 0, "양품수량", { allowZero: true })
+        // 재작업 복귀 root 는 복귀 이후 실적만 차감한다(이전 흐름의 실적과 중복 차감 방지).
+        const goodSoFarQty = await getGoodQtySoFarForRoot(tx, workOrderOperationId, rootWip)
+        const goodSoFarScaled = toScaledQty(goodSoFarQty, "양품수량", { allowZero: true })
         const availableInputScaled = rootQtyScaled - goodSoFarScaled
         if (totalScaled > availableInputScaled) {
           const available = formatScaledQty(

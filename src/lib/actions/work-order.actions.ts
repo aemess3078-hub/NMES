@@ -7,7 +7,7 @@ import type { CnsItemRuleContext } from "@/lib/lot-numbering/lot-rule-resolver"
 import { WorkOrderStatus, OperationStatus, Prisma } from "@prisma/client"
 import { actionError } from "@/lib/errors/action-result"
 import { revalidatePath } from "next/cache"
-import { computeWipReceiptStatus } from "./wip-receipt.helpers"
+import { computeWipCurrentQtyByUnit, computeWipReceiptStatus } from "./wip-receipt.helpers"
 import {
   syncProductionPlanStatusForWorkOrder,
   syncProductionPlanStatusFromWorkOrders,
@@ -340,6 +340,7 @@ export async function getWipInventoryRows(tenantId: string) {
               movementType: true,
               relatedWipUnitId: true,
               qty: true,
+              sourceType: true,
               note: true,
               createdAt: true,
             },
@@ -377,7 +378,25 @@ export async function getWipInventoryRows(tenantId: string) {
       return left.createdAt.getTime() - right.createdAt.getTime()
     })
 
+    // 같은 재공수량이 입고대기·재작업·입고완료에 중복 집계되지 않도록 현재 재공수량을 한 곳에서 계산한다(대원 computeWipCurrentQtyByUnit).
+    const currentQtyByUnit = computeWipCurrentQtyByUnit(
+      sortedWipUnits.map((unit) => ({
+        id: unit.id,
+        qty: Number(unit.qty),
+        status: unit.status,
+        isRoot: unit.parentWipUnitId == null && unit.sourceProductionResultId == null,
+        isFinalCompletedRoot:
+          unit.parentWipUnitId == null &&
+          unit.sourceProductionResultId == null &&
+          unit.status === "COMPLETED" &&
+          unit.workOrderOperationId === finalOperation?.id,
+        createdAt: unit.createdAt,
+      })),
+      totalReceiptQty,
+    )
+
     return sortedWipUnits.map((unit) => {
+      const currentQty = currentQtyByUnit.get(unit.id)!
       const isRoot =
         unit.parentWipUnitId == null && unit.sourceProductionResultId == null
       const isReworkChild =
@@ -399,16 +418,23 @@ export async function getWipInventoryRows(tenantId: string) {
         ? "NOT_APPLICABLE"
         : !isFinalCompletedRoot
           ? "NOT_READY"
-          : receiptBlockedReason
-            ? "ON_HOLD"
-            : availableReceiptQty > 0
-              ? "AVAILABLE"
-              : "RECEIVED"
+          : currentQty.category === "RECEIVED"
+            ? "RECEIVED"
+            : receiptBlockedReason
+              ? "ON_HOLD"
+              : availableReceiptQty > 0
+                ? "AVAILABLE"
+                : "RECEIVED"
 
       return {
         id: unit.id,
         unitType,
         qty: Number(unit.qty),
+        // 현재 재공수량(미입고 잔량) — 입고완료/폐기완료는 0. qty 는 WipUnit 원 수량(이력)
+        wipQty: currentQty.wipQty,
+        receivedQty: currentQty.receivedQty,
+        wipCategory: currentQty.category,
+        isCurrentWip: currentQty.isCurrent,
         wipStatus: unit.status,
         parentWipUnit: unit.parentWipUnit
           ? {

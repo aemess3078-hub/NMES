@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { OperationStatus, WipMovementType, WipUnitStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { requireRole, getTenantId } from "@/lib/auth"
+import { completeReworkInTx } from "@/lib/actions/rework-return.helpers"
 import { startOperation } from "@/lib/actions/pop.actions"
 import { assertDirectOperationStatusRequestAllowed } from "@/lib/operation-status-integrity"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
@@ -52,6 +53,8 @@ export type ReworkRow = {
   startedAt: Date | null
   canComplete: boolean
   blockedReason: string | null
+  /** 합격 수량이 복귀하는 공정(재작업 발생 공정의 다음 공정). 최종공정 재작업이면 null(완료 재공에 복귀). */
+  returnToOperation: { name: string; seq: number } | null
   parentWipUnit: {
     id: string
     qty: number
@@ -187,9 +190,8 @@ export async function getReworkPendingList(
               orderNo: true,
               item: { select: { id: true, code: true, name: true } },
               operations: {
-                select: { id: true, seq: true },
-                orderBy: { seq: "desc" },
-                take: 1,
+                select: { id: true, seq: true, routingOperation: { select: { name: true } } },
+                orderBy: { seq: "asc" },
               },
             },
           },
@@ -205,16 +207,22 @@ export async function getReworkPendingList(
   })
 
   return reworkWipUnits.map((wipUnit) => {
-    const lastOperation = wipUnit.workOrderOperation.workOrder.operations[0] ?? null
+    const allOps = wipUnit.workOrderOperation.workOrder.operations
+    const lastOperation = allOps[allOps.length - 1] ?? null
     const isFinalOperation = lastOperation?.id === wipUnit.workOrderOperationId
     const hasCompletedParent =
       wipUnit.parentWipUnit?.status === WipUnitStatus.COMPLETED &&
       wipUnit.parentWipUnit.workOrderOperationId === wipUnit.workOrderOperationId
-    const blockedReason = !isFinalOperation
-      ? "중간공정 재작업은 후속 routing 반영 전까지 완료할 수 없습니다."
-      : !hasCompletedParent
-        ? "최종공정 완료 root WipUnit을 확인할 수 없습니다."
-        : null
+    const reworkOpSeq = wipUnit.workOrderOperation.seq
+    const nextOp = isFinalOperation ? null : allOps.find((op) => op.seq > reworkOpSeq) ?? null
+    // 최종공정 재작업은 완료 root 에 복귀. 중간공정 재작업은 다음 공정부터 정상 흐름에 복귀(복귀 가능 여부는 종결 시 서버가 검증한다).
+    const blockedReason = isFinalOperation
+      ? hasCompletedParent
+        ? null
+        : "최종공정 완료 root WipUnit을 확인할 수 없습니다."
+      : nextOp
+        ? null
+        : "복귀할 후속 공정을 찾을 수 없습니다."
 
     return {
       id: wipUnit.id,
@@ -225,6 +233,7 @@ export async function getReworkPendingList(
       startedAt: wipUnit.sourceProductionResult?.startedAt ?? wipUnit.createdAt,
       canComplete: blockedReason == null,
       blockedReason,
+      returnToOperation: nextOp ? { name: nextOp.routingOperation.name, seq: nextOp.seq } : null,
       parentWipUnit: wipUnit.parentWipUnit
         ? {
             id: wipUnit.parentWipUnit.id,
@@ -340,145 +349,7 @@ export async function completeRework(
 ): Promise<{ ok: boolean; error?: string }> {
   await requireResourcePermission("WORK_RESULT", "UPDATE")
   try {
-    await prisma.$transaction(async (tx) => {
-      const { reworkWipUnitId, mergedQty, scrapQty } = input
-      if (
-        !Number.isFinite(mergedQty) ||
-        !Number.isFinite(scrapQty) ||
-        mergedQty < 0 ||
-        scrapQty < 0 ||
-        mergedQty + scrapQty <= 0
-      ) {
-        throw new Error("복귀 수량과 폐기 수량을 올바르게 입력하세요.")
-      }
-
-      const child = await tx.wipUnit.findUnique({
-        where: { id: reworkWipUnitId },
-        include: {
-          parentWipUnit: {
-            select: {
-              id: true,
-              qty: true,
-              status: true,
-              parentWipUnitId: true,
-              workOrderOperationId: true,
-              currentWorkCenterId: true,
-            },
-          },
-          workOrderOperation: {
-            select: {
-              id: true,
-              workOrder: {
-                select: {
-                  operations: {
-                    select: { id: true, seq: true },
-                    orderBy: { seq: "desc" },
-                    take: 1,
-                  },
-                },
-              },
-            },
-          },
-        },
-      })
-      if (
-        !child ||
-        child.status !== WipUnitStatus.REWORK ||
-        child.parentWipUnitId == null ||
-        child.sourceProductionResultId == null
-      ) {
-        throw new Error("처리 가능한 REWORK WipUnit을 찾을 수 없습니다.")
-      }
-
-      const existingCompletion = await tx.wipMovement.findFirst({
-        where: {
-          sourceType: "ReworkCompletion",
-          sourceId: child.id,
-        },
-        select: { id: true },
-      })
-      if (existingCompletion) {
-        throw new Error("이미 종결 처리된 REWORK WipUnit입니다.")
-      }
-
-      const childQty = Number(child.qty)
-      if (Math.abs(mergedQty + scrapQty - childQty) > 0.000001) {
-        throw new Error(
-          `복귀 수량과 폐기 수량의 합계는 재작업 수량(${childQty})과 같아야 합니다.`
-        )
-      }
-
-      const lastOperation = child.workOrderOperation.workOrder.operations[0] ?? null
-      if (!lastOperation || lastOperation.id !== child.workOrderOperationId) {
-        throw new Error("중간공정 REWORK WipUnit은 후속 routing 반영 전까지 종결할 수 없습니다.")
-      }
-
-      const parent = child.parentWipUnit
-      if (
-        !parent ||
-        parent.parentWipUnitId != null ||
-        parent.status !== WipUnitStatus.COMPLETED ||
-        parent.workOrderOperationId !== child.workOrderOperationId
-      ) {
-        throw new Error("최종공정 완료 root WipUnit에만 재작업 수량을 복귀할 수 있습니다.")
-      }
-
-      const childStatus =
-        mergedQty > 0 ? WipUnitStatus.COMPLETED : WipUnitStatus.SCRAPPED
-      const claimed = await tx.wipUnit.updateMany({
-        where: { id: child.id, status: WipUnitStatus.REWORK },
-        data: { status: childStatus },
-      })
-      if (claimed.count !== 1) {
-        throw new Error("이미 처리 중이거나 종결된 REWORK WipUnit입니다.")
-      }
-
-      if (mergedQty > 0) {
-        await tx.wipUnit.update({
-          where: { id: parent.id },
-          data: { qty: { increment: mergedQty } },
-        })
-      }
-
-      const movements = []
-      if (mergedQty > 0) {
-        movements.push({
-          tenantId: child.tenantId,
-          siteId: child.siteId,
-          wipUnitId: parent.id,
-          relatedWipUnitId: child.id,
-          movementType: WipMovementType.MERGE,
-          fromOperationId: child.workOrderOperationId,
-          toOperationId: parent.workOrderOperationId,
-          fromWorkCenterId: child.currentWorkCenterId,
-          toWorkCenterId: parent.currentWorkCenterId,
-          qty: mergedQty,
-          sourceType: "ReworkCompletion",
-          sourceId: child.id,
-          note: `재작업 양품 복귀: ${mergedQty}`,
-        })
-      }
-      if (scrapQty > 0) {
-        movements.push({
-          tenantId: child.tenantId,
-          siteId: child.siteId,
-          wipUnitId: child.id,
-          relatedWipUnitId: parent.id,
-          movementType: WipMovementType.SCRAP,
-          fromOperationId: child.workOrderOperationId,
-          toOperationId: child.workOrderOperationId,
-          fromWorkCenterId: child.currentWorkCenterId,
-          toWorkCenterId: child.currentWorkCenterId,
-          qty: scrapQty,
-          sourceType: "ReworkCompletion",
-          sourceId: child.id,
-          note: `재작업 후 폐기: ${scrapQty}`,
-        })
-      }
-      await tx.wipMovement.createMany({
-        data: movements,
-      })
-    })
+    await prisma.$transaction((tx) => completeReworkInTx(tx, input))
     revalidatePath("/app/mes/process-progress")
     revalidatePath("/app/mes/rework")
     revalidatePath("/app/mes/finished-goods-receipt")

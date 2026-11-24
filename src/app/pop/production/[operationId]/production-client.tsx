@@ -7,6 +7,7 @@ import {
   submitProductionResult,
 } from "@/lib/actions/pop.actions"
 import { PopQuantityInput } from "../../components/pop-quantity-input"
+import { computePopRemaining } from "@/lib/pop/remaining-qty"
 import { formatQuantity } from "@/lib/utils"
 
 type ProductionResult = {
@@ -185,18 +186,15 @@ export function ProductionClient({ operation }: Props) {
     materialSufficiency && materialSufficiency.materialProducibleQty !== null
       ? materialSufficiency.maxAdditionalProductionQty
       : null
-  const hasWipShortfall =
-    availableWipQty !== null && availableWipQty < plannedQty && status !== "COMPLETED"
-  // 잔여수량은 WIP 제약이 있으면 실제 투입 가능 기준, 없으면 계획 기준
-  const wipLimitedRemaining = hasWipShortfall
-    ? Math.max(availableWipQty - completedQty, 0)
-    : Math.max(plannedQty - completedQty, 0)
-  const effectiveRemaining =
-    materialMaxAdditional !== null
-      ? Math.min(wipLimitedRemaining, materialMaxAdditional)
-      : wipLimitedRemaining
-  const hasMaterialShortfall =
-    materialMaxAdditional !== null && materialMaxAdditional < wipLimitedRemaining
+  // 잔여수량은 WIP 제약이 있으면 실제 투입 가능 기준, 없으면 계획 기준(서버 실적 검증과 같은 기준).
+  // availableWipQty 는 서버가 이미 "root 수량 - 이 공정 기등록 양품"으로 계산한 잔여량이라 완료수량을 다시 빼지 않는다.
+  const { hasWipShortfall, effectiveRemaining, hasMaterialShortfall } = computePopRemaining({
+    plannedQty,
+    completedQty,
+    availableWipQty,
+    status,
+    materialMaxAdditional,
+  })
   const progress =
     plannedQty > 0
       ? Math.min(100, Math.round((completedQty / plannedQty) * 100))

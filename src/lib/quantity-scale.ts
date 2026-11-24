@@ -66,3 +66,39 @@ export function formatScaledQty(value: bigint): string {
 }
 
 export const ZERO_QTY = ZERO
+
+// ─── 숫자(number) 반환 편의 함수 (Phase 3: POP 잔량·재공 계산 공용, 대원 quantity-scale 와 동일 의미) ───
+
+function toScaledOrNull(value: unknown): bigint | null {
+  try {
+    return toScaledQty(value)
+  } catch {
+    return null
+  }
+}
+
+function scaledToNumber(value: bigint): number {
+  return Number(formatScaledQty(value))
+}
+
+/** a - b (정확). 한쪽이라도 올바른 수량이 아니면 null */
+export function subtractQuantities(a: unknown, b: unknown): number | null {
+  const x = toScaledOrNull(a)
+  const y = toScaledOrNull(b)
+  return x === null || y === null ? null : scaledToNumber(x - y)
+}
+
+/** a + b (정확). 한쪽이라도 올바른 수량이 아니면 null */
+export function addQuantities(a: unknown, b: unknown): number | null {
+  const x = toScaledOrNull(a)
+  const y = toScaledOrNull(b)
+  return x === null || y === null ? null : scaledToNumber(x + y)
+}
+
+/** a ? b (정확한 비교). 올바른 수량이 아니면 null */
+export function compareQuantities(a: unknown, b: unknown): -1 | 0 | 1 | null {
+  const x = toScaledOrNull(a)
+  const y = toScaledOrNull(b)
+  if (x === null || y === null) return null
+  return x === y ? 0 : x > y ? 1 : -1
+}
