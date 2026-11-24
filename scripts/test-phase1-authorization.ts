@@ -136,9 +136,32 @@ async function main() {
     loginAs(h.users.OWNER)
     ok((await outcome(() => quotation.getQuotations())).ok, "OWNER: 항상 허용")
 
-    // ── S-04 추가 선별 15개: 소스에 가드가 있고, 화면 규칙과 같은 의미로 동작한다 ──
     const { readFileSync } = require("node:fs") as typeof import("node:fs")
     const { join } = require("node:path") as typeof import("node:path")
+    // ── 설비 연동 조회(S-01 계열): 게이트웨이 apiKey(설비 수집 인증 키) 유출 방지, 개발자 전용 화면의 액션도 개발자 전용 ──
+    const integration = require("../src/lib/actions/equipment-integration.actions") as typeof import("../src/lib/actions/equipment-integration.actions")
+    const gateway = await prisma.edgeGateway.findFirstOrThrow({ where: { tenantId: h.tenantId } })
+    for (const key of ALL_ROLE_KEYS) {
+      loginAs(h.users[key])
+      const res = await outcome(() => integration.getGateways(h.tenantId))
+      if (key === "DEVELOPER") {
+        ok(res.ok && res.value.length === 1, "DEVELOPER: getGateways 허용")
+        ok(res.ok && !("apiKey" in (res.value[0] as object)) && !JSON.stringify(res.value).includes(gateway.apiKey), "DEVELOPER: 응답에 apiKey 가 없다(RSC payload 로도 나가지 않음)")
+      } else {
+        ok(isDenied(res), `${key}: getGateways 거부(게이트웨이 apiKey 보호)`)
+      }
+      for (const fn of ["getConnections", "getTags", "getNcwatchMappings"] as const) {
+        const r = await outcome(async () => { await integration[fn](h.tenantId) })
+        ok(key === "DEVELOPER" ? r.ok : isDenied(r), `${key}: ${fn} ${key === "DEVELOPER" ? "허용" : "거부(개발자 전용 화면과 동일)"}`)
+      }
+    }
+    loginAs(null)
+    ok(isDenied(await outcome(() => integration.getGateways(h.tenantId))), "비로그인: getGateways 거부")
+    ok((await prisma.edgeGateway.findFirstOrThrow({ where: { id: gateway.id } })).apiKey === gateway.apiKey, "apiKey 자체는 변경되지 않음(수집 인증 유지)")
+    const ncwatchAuth = readFileSync(join(process.cwd(), "src/lib/ncwatch/auth.ts"), "utf8")
+    ok(/apiKey:\s*key/.test(ncwatchAuth), "NCWatch 기계 인증(X-Agent-Key → EdgeGateway.apiKey 조회)은 변경 없음")
+
+    // ── S-04 추가 선별 15개: 소스에 가드가 있고, 화면 규칙과 같은 의미로 동작한다 ──
     const targets: Array<[string, string, string, unknown[]]> = [
       ["sales-order", "getSalesOrders", "SALES_ORDER", []],
       ["sales-order", "getSalesOrderStatusRows", "SALES_ORDER", []],

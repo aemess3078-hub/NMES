@@ -20,7 +20,6 @@ export type EdgeGatewayRow = {
   siteId: string
   name: string
   description: string | null
-  apiKey: string
   status: GatewayStatus
   lastHeartbeat: Date | null
   createdAt: Date
@@ -187,16 +186,28 @@ export type CopyEquipmentTagResult = {
 
 // ─── EdgeGateway CRUD ─────────────────────────────────────────────────────────
 
-export async function getGateways(tenantId: string): Promise<EdgeGatewayRow[]> {
+export async function getGateways(_tenantId: string): Promise<EdgeGatewayRow[]> {
+  // 게이트웨이 화면은 개발자 전용이다. 서버 액션도 같은 기준으로 막고(로그인한 일반 사용자의 직접 호출 차단),
+  // 설비 수집 인증에 쓰는 apiKey 는 목록 응답(RSC payload 포함)에 절대 싣지 않는다 — 키는 생성 직후 1회만 표시한다.
+  const actor = await requireDeveloper()
   const rows = await prisma.edgeGateway.findMany({
-    where: { tenantId },
-    include: {
+    where: { tenantId: actor.tenantId },
+    select: {
+      id: true,
+      tenantId: true,
+      siteId: true,
+      name: true,
+      description: true,
+      status: true,
+      lastHeartbeat: true,
+      createdAt: true,
+      updatedAt: true,
       site: { select: { id: true, code: true, name: true } },
       _count: { select: { connections: true } },
     },
     orderBy: { createdAt: "desc" },
   })
-  return rows as any
+  return rows
 }
 
 export async function createGateway(
@@ -270,6 +281,7 @@ export async function deleteGateway(id: string) {
 export async function getConnections(
   tenantId: string
 ): Promise<EquipmentConnectionRow[]> {
+  await requireDeveloper()
   const rows = await prisma.equipmentConnection.findMany({
     where: {
       equipment: { tenantId },
@@ -667,6 +679,7 @@ async function ensureNcwatchConnectionAndDefaultTags(
 export async function getNcwatchMappings(
   tenantId: string
 ): Promise<NcwatchMappingRow[]> {
+  await requireDeveloper() // NCWatch 매핑 화면은 개발자 전용 — 액션도 같은 기준
   const [mappings, statuses, historyRows, syncLogs] = await Promise.all([
     prisma.ncwatchEquipmentMapping.findMany({
       where: { tenantId },
@@ -899,6 +912,7 @@ export async function toggleNcwatchMappingActive(id: string, isActive: boolean) 
 // ─── DataTag CRUD ─────────────────────────────────────────────────────────────
 
 export async function getTags(tenantId: string): Promise<DataTagRow[]> {
+  await requireDeveloper() // 태그 화면은 개발자 전용 — 액션도 같은 기준
   const rows = await prisma.dataTag.findMany({
     where: {
       connection: {

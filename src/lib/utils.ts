@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { UserError, isSafeUserMessage, sanitizeForLog } from '@/lib/errors/user-error';
 
 /**
  * Tailwind CSS 클래스 병합 유틸리티
@@ -53,7 +54,13 @@ export function getErrorMessage(error: unknown): string {
 
   if (message === 'FORBIDDEN') return '권한이 없습니다.';
   if (message === 'UNAUTHORIZED') return '로그인이 필요합니다.';
-  if (message) return message;
+  // A-31: 화면에 보여도 되는 메시지(UserError, 한국어 업무 문구)만 통과시킨다.
+  // Prisma/SQL/DB/스택/접속 정보가 섞인 영문 내부 오류는 일반 안내문으로 바꾸고, 원인은 서버 로그에만 남긴다.
+  if (message) {
+    if (error instanceof UserError || isSafeUserMessage(message)) return message;
+    if (typeof window === 'undefined') console.error('[getErrorMessage] internal error hidden from user:', sanitizeForLog(message));
+    return '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+  }
 
   return '알 수 없는 오류가 발생했습니다.';
 }
