@@ -18,6 +18,8 @@ export class UserError extends Error {
   constructor(message: string, code?: string) {
     super(message)
     this.name = "UserError"
+    // ES5 로 컴파일되는 환경(ts-node 등)에서도 instanceof 가 동작하도록 프로토타입을 고정한다.
+    Object.setPrototypeOf(this, UserError.prototype)
     this.code = code
   }
 }
@@ -35,6 +37,16 @@ export function isSafeUserMessage(message: unknown): message is string {
   if (text.includes("\n    at ")) return false
   if (!HANGUL.test(text)) return false
   return !INTERNAL_MARKERS.test(text)
+}
+
+/** 서버 로그에 남길 오류 문자열에서 접속 문자열(URL)과 비밀번호·토큰류 값을 가린다. 첫 줄만, 길이 제한. */
+export function sanitizeForLog(value: unknown, maxLength = 300): string {
+  const text = value instanceof Error ? value.message : String(value)
+  return text
+    .split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0).slice(0, 1).join(" ")
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"]+/gi, "<url>")
+    .replace(/(password|passwd|pwd|secret|token|api[-_]?key)\s*[=:]\s*\S+/gi, "$1=<redacted>")
+    .slice(0, maxLength)
 }
 
 export function toUserMessage(error: unknown, fallback: string = GENERIC_ERROR_MESSAGE): string {

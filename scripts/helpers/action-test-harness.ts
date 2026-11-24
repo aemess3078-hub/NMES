@@ -17,6 +17,9 @@ process.env.JWT_SECRET ||= "test-only-jwt-secret-for-action-harness-0123456789"
 process.env.POP_PIN_SECRET ||= "test-only-pin-secret-0123456789"
 process.env.POP_WORKER_SESSION_SECRET ||= "test-only-pop-session-secret-0123456789"
 process.env.DEFAULT_TENANT_ID ||= "tenant-harness"
+// 동시성 테스트가 풀 대기 때문에 실패하지 않도록 연결 수를 넉넉히 둔다(로컬 테스트 DB 전용).
+process.env.PRISMA_CONNECTION_LIMIT ||= "16"
+process.env.PRISMA_POOL_TIMEOUT ||= "60"
 
 register({ baseUrl: process.cwd(), paths: { "@/*": ["src/*"] } })
 

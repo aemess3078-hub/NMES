@@ -2,7 +2,7 @@
  * 서버 액션 결과 타입과 오류 변환. 운영(production)에서 서버 액션이 throw 한 메시지는 클라이언트에
  * 전달되지 않으므로(일반화됨) 화면에 보여줄 오류는 결과 객체로 반환한다.
  */
-import { toUserMessage, GENERIC_ERROR_MESSAGE } from "./user-error"
+import { toUserMessage, sanitizeForLog, GENERIC_ERROR_MESSAGE } from "./user-error"
 
 export type ActionResult<T = undefined> =
   | { success: true; data: T }
@@ -21,8 +21,7 @@ export function actionOk<T>(data?: T): ActionResult<T | undefined> {
 export function actionError(error: unknown, fallback: string = GENERIC_ERROR_MESSAGE, context?: string): { success: false; error: string } {
   const message = toUserMessage(error, fallback)
   if (message === fallback || message === GENERIC_ERROR_MESSAGE) {
-    const detail = error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500)
-    console.error(`[action-error]${context ? ` ${context}:` : ""} ${detail.replace(/(postgres(?:ql)?:\/\/)[^\s]+/gi, "$1***")}`)
+    console.error(`[action-error]${context ? ` ${context}:` : ""} ${sanitizeForLog(error, 500)}`)
   }
   return { success: false, error: message }
 }

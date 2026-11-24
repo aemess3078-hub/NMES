@@ -432,6 +432,7 @@ model Tenant {
   items                         Item[]
   warehouses                    Warehouse[]
   numberingRules                NumberingRule[]
+  receivingRequests             ReceivingRequest[]
   lots                          Lot[]
   lotNumberReservations         LotNumberReservation[]
   inventoryBalances             InventoryBalance[]
@@ -2626,6 +2627,7 @@ model PurchaseOrderItem {
   purchaseOrder         PurchaseOrder          @relation(fields: [purchaseOrderId], references: [id])
   item                  Item                   @relation("ItemPurchaseOrderItems", fields: [itemId], references: [id])
   workOrderOperation    WorkOrderOperation?    @relation("OutsourcingOperationPurchaseItems", fields: [workOrderOperationId], references: [id], onDelete: Restrict)
+  receivingRequests     ReceivingRequest[]
   receivingInspections  ReceivingInspection[]
   lotNumberReservations LotNumberReservation[]
   materialReturnItems   MaterialReturnItem[]
@@ -2649,7 +2651,27 @@ model ReceivingInspection {
 
   purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id])
   inspector         Profile?          @relation("ReceivingInspector", fields: [inspectorId], references: [id])
+  receivingRequest  ReceivingRequest?
 
+  @@index([purchaseOrderItemId])
+}
+
+/// 자재입고 서버측 멱등성(B-14). 같은 requestId 로 같은 내용이 다시 오면 기존 결과를 돌려주고,
+/// 내용이 다르면 충돌로 거부한다. claim 행은 입고 처리와 같은 트랜잭션에서만 생성된다.
+model ReceivingRequest {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  requestId             String
+  requestHash           String
+  purchaseOrderItemId   String
+  receivingInspectionId String?  @unique
+  createdAt             DateTime @default(now())
+
+  tenant              Tenant               @relation(fields: [tenantId], references: [id])
+  purchaseOrderItem   PurchaseOrderItem    @relation(fields: [purchaseOrderItemId], references: [id])
+  receivingInspection ReceivingInspection? @relation(fields: [receivingInspectionId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, requestId])
   @@index([purchaseOrderItemId])
 }
 

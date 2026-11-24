@@ -31,6 +31,14 @@ import { ReceivingInspectionResult } from "@prisma/client"
 import type { MaterialReceiptOrderRow } from "./material-receipt-data-table"
 import { BarcodePrintDialog } from "@/components/common/barcode/barcode-print-dialog"
 import { formatQuantity } from "@/lib/utils"
+import {
+  initialBatchState,
+  isLocked,
+  nextStateAfterAttempt,
+  shouldSubmit,
+  subtractQtyText,
+  type ItemBatchState,
+} from "@/lib/receiving-batch"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -68,6 +76,7 @@ type ItemInspection = {
   lotReservationExpiresAt: string | null
   isAutoNumbered: boolean   // lotNo가 자동채번 예약으로 채워진 값인지 (true면 lotReservationId가 유효)
   isReserving: boolean      // 자동채번/재채번 버튼 클릭 중 — 중복 클릭 방지용
+  batch: ItemBatchState     // 품목별 처리 결과(성공 품목 잠금, 재시도 requestId)
 }
 
 // 품목의 LOT 정책 상태 — 서버(receiving.actions.ts)의 판정 조건과 동일하게 유지
@@ -133,9 +142,11 @@ export function ReceivingFormDialog({
         lotReservationExpiresAt: null,
         isAutoNumbered: false,
         isReserving: false,
+        batch: initialBatchState(),
       }
     })
   )
+  const [errorMessage, setErrorMessage] = useState("")
 
   // 창고 로드 후 품목별 기본창고 적용
   //  - 품목의 defaultWarehouseId가 현재 입고 site 창고 목록에 있으면 우선 사용
@@ -256,7 +267,7 @@ export function ReceivingFormDialog({
 
       const accepted = parseFloat(ins.thisAcceptedQty) || 0
       const rejected = parseFloat(ins.thisRejectedQty) || 0
-      if (Math.abs(accepted + rejected - received) > 0.001) {
+      if (subtractQtyText(ins.thisReceivedQty, ins.thisAcceptedQty) !== (ins.thisRejectedQty.trim() || "0") && Math.abs(accepted + rejected - received) > 1e-9) {
         alert(
           `[${ins.itemCode}] ${ins.itemName}\n` +
           `합격수량과 불합격수량의 합은 금회 입고수량과 같아야 합니다.`
@@ -279,41 +290,50 @@ export function ReceivingFormDialog({
       }
     }
 
+    if (isLoading) return // 더블클릭 방어(서버 멱등성과 함께 사용)
     setIsLoading(true)
+    setErrorMessage("")
+    let anyDone = false
     try {
-      for (const ins of inspections) {
+      for (let index = 0; index < inspections.length; index += 1) {
+        const ins = inspections[index]
         const received = parseFloat(ins.thisReceivedQty) || 0
-        if (received <= 0) continue
+        if (!shouldSubmit(ins.batch, received)) continue
 
-        const result = await createReceivingInspection({
-          purchaseOrderItemId: ins.purchaseOrderItemId,
-          purchaseOrderId: purchaseOrder.id,
-          warehouseId: ins.warehouseId,
-          siteId,
-          receivedQty: received,
-          acceptedQty: parseFloat(ins.thisAcceptedQty) || 0,
-          rejectedQty: parseFloat(ins.thisRejectedQty) || 0,
-          result: ins.result,
-          note: ins.note || undefined,
-          lotNo: ins.lotNo.trim() || undefined,
-          lotReservationId: ins.isAutoNumbered ? ins.lotReservationId ?? undefined : undefined,
-        })
-        if (!result.success) {
-          alert(
-            `[${ins.itemCode}] ${ins.itemName}\n` +
-            (result.message ?? "저장 중 오류가 발생했습니다.")
-          )
-          return
+        let batch: ItemBatchState
+        try {
+          const result = await createReceivingInspection({
+            requestId: ins.batch.requestId,
+            purchaseOrderItemId: ins.purchaseOrderItemId,
+            purchaseOrderId: purchaseOrder.id,
+            warehouseId: ins.warehouseId,
+            siteId,
+            receivedQty: ins.thisReceivedQty.trim(),
+            acceptedQty: ins.thisAcceptedQty.trim() || "0",
+            rejectedQty: ins.thisRejectedQty.trim() || "0",
+            result: ins.result,
+            note: ins.note || undefined,
+            lotNo: ins.lotNo.trim() || undefined,
+            lotReservationId: ins.isAutoNumbered ? ins.lotReservationId ?? undefined : undefined,
+          })
+          batch = nextStateAfterAttempt(ins.batch, { kind: "response", result })
+        } catch {
+          batch = nextStateAfterAttempt(ins.batch, { kind: "exception" })
         }
+        updateInspection(index, { batch })
+        if (batch.status === "done") {
+          anyDone = true
+          continue
+        }
+        // 실패/불명: 창을 닫지 않고 입력값을 유지한 채 사유를 보여준다. 이미 성공한 품목은 잠겨 있다.
+        setErrorMessage(`[${ins.itemCode}] ${ins.itemName}: ${batch.message ?? "저장 중 오류가 발생했습니다."}`)
+        return
       }
       releaseAllTrackedReservations()
       onClose()
-      router.refresh()
-    } catch (error) {
-      console.error("입고 처리 실패:", error)
-      alert(error instanceof Error ? error.message : "저장 중 오류가 발생했습니다.")
     } finally {
       setIsLoading(false)
+      if (anyDone) router.refresh() // 서버 데이터(기입고·잔량) 갱신. 대화상자 입력 상태는 유지된다.
     }
   }
 
@@ -365,9 +385,10 @@ export function ReceivingFormDialog({
 
         <div className="space-y-5 py-2">
           {inspections.map((ins, index) => (
-            <div
+            <fieldset
               key={ins.purchaseOrderItemId}
-              className="rounded-lg border bg-card p-4 space-y-4"
+              disabled={isLocked(ins.batch) || isLoading}
+              className={`min-w-0 rounded-lg border bg-card p-4 space-y-4 ${isLocked(ins.batch) ? "bg-muted/40 opacity-80" : ""}`}
             >
               {/* 품목 헤더 */}
               <div className="flex items-start justify-between gap-2">
@@ -379,6 +400,11 @@ export function ReceivingFormDialog({
                     {ins.isLotTracked && (
                       <Badge variant="outline" className="text-[11px] border-blue-300 text-blue-700 bg-blue-50 px-1.5 py-0">
                         LOT 관리
+                      </Badge>
+                    )}
+                    {isLocked(ins.batch) && (
+                      <Badge variant="outline" className="text-[11px] border-green-300 text-green-700 bg-green-50 px-1.5 py-0">
+                        입고 완료
                       </Badge>
                     )}
                   </div>
@@ -579,11 +605,9 @@ export function ReceivingFormDialog({
                     step={1}
                     value={ins.thisAcceptedQty}
                     onChange={(e) => {
-                      const accepted = parseFloat(e.target.value) || 0
-                      const received = parseFloat(ins.thisReceivedQty) || 0
                       updateInspection(index, {
                         thisAcceptedQty: e.target.value,
-                        thisRejectedQty: String(Math.max(0, received - accepted)),
+                        thisRejectedQty: subtractQtyText(ins.thisReceivedQty, e.target.value),
                       })
                     }}
                     className="h-8 text-[13px]"
@@ -634,9 +658,15 @@ export function ReceivingFormDialog({
                   />
                 </div>
               </div>
-            </div>
+            </fieldset>
           ))}
         </div>
+
+        {errorMessage && (
+          <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+            {errorMessage}
+          </p>
+        )}
 
         <DialogFooter className="pt-2 flex-wrap gap-2">
           <div className="mr-auto flex flex-col gap-1">
@@ -662,6 +692,7 @@ export function ReceivingFormDialog({
             disabled={
               isLoading ||
               warehouses.length === 0 ||
+              inspections.every((ins) => isLocked(ins.batch)) ||
               inspections.some(
                 (ins) =>
                   (parseFloat(ins.thisReceivedQty) || 0) > ins.pendingQty ||
