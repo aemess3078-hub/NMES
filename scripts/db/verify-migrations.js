@@ -9,7 +9,7 @@
  *   fresh                       database must be empty -> `prisma migrate deploy` -> every migration finished, none failed/rolled back
  *   diff                        `prisma migrate diff` (database -> schema.prisma); only the allow-listed LotRule differences may remain
  *   checksums                   sha256 of every migration.sql on disk == _prisma_migrations.checksum of applied rows
- *   snapshot --out <file>       per-table row count + id hash, and migration rows (name, checksum, state)
+ *   snapshot --out <file>       per-table row count + id hash + full-row content hash, and migration rows (name, checksum, state)
  *   compare --before <f> --after <f> [--allow-new-tables]
  *                               no table lost rows / ids changed; original migration rows and checksums unchanged
  *   forget --names a,b          TEST ONLY: delete the named rows (must contain "nmes2_") from _prisma_migrations so they are pending again
@@ -83,7 +83,10 @@ async function tableSnapshot(prisma) {
       ? `SELECT count(*)::int AS n, coalesce(md5(string_agg("id"::text, ',' ORDER BY "id"::text)), '') AS h FROM "${t.replace(/"/g, '""')}"`
       : `SELECT count(*)::int AS n, '' AS h FROM "${t.replace(/"/g, '""')}"`
     const [r] = await prisma.$queryRawUnsafe(q)
-    out[t] = { rows: Number(r.n), idHash: r.h }
+    // 행 전체(모든 업무 필드 값) 내용 해시: 행 수·ID 가 같아도 값이 바뀌었다면 잡아낸다 (Phase 1).
+    const quoted = `"${t.replace(/"/g, '""')}"`
+    const [c] = await prisma.$queryRawUnsafe(`SELECT coalesce(md5(string_agg(x::text, '|' ORDER BY x::text)), '') AS ch FROM ${quoted} x`)
+    out[t] = { rows: Number(r.n), idHash: r.h, contentHash: c.ch }
   }
   return out
 }
@@ -212,6 +215,7 @@ async function cmdCompare() {
     const a = after.tables[t]
     if (!a) problems.push(`table lost: ${t}`)
     else if (a.rows !== b.rows || a.idHash !== b.idHash) problems.push(`data changed: ${t} (${b.rows} -> ${a.rows} rows, id hash ${a.idHash === b.idHash ? "same" : "DIFFERENT"})`)
+    else if (b.contentHash !== undefined && a.contentHash !== b.contentHash) problems.push(`row values changed: ${t} (same rows and ids, but business field values differ)`)
   }
   if (!arg("allow-new-tables")) {
     for (const t of Object.keys(after.tables)) if (!before.tables[t]) problems.push(`unexpected new table: ${t}`)
@@ -230,7 +234,7 @@ async function cmdCompare() {
     console.error("COMPARE FAILED")
     return 1
   }
-  console.log("COMPARE OK (all pre-existing rows, ids, migration rows and checksums unchanged)")
+  console.log("COMPARE OK (all pre-existing rows, ids, field values, migration rows and checksums unchanged)")
   return 0
 }
 
