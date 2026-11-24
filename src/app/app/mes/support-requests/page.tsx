@@ -14,7 +14,7 @@ export default async function SupportRequestsPage() {
   // 평문 "tenantId" 쿠키 fallback은 tenant-demo-001로 잘못 조회되는 버그가 있었음.
   const tenantId = user.tenantId
 
-  // 관리자: ADMIN 이상 역할 또는 개발자 계정
+  // 공식 답변·처리상태 변경은 Developer 전용(H-25). 목록 조회 범위는 서버 액션이 세션 기준으로 결정한다.
   const isAdmin = canHandleSupportRequests(user)
 
   const items = await getSupportRequests(tenantId, user.profileId, isAdmin)

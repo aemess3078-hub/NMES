@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache"
 import { SupportType, SupportStatus, SupportPriority } from "@prisma/client"
 import { isMissingDbObjectError } from "@/lib/db/prisma-error"
 import { getCurrentUser } from "@/lib/auth"
-import { canHandleSupportRequests } from "@/lib/support-request-access"
+import { canHandleSupportRequests, canViewAllSupportRequests } from "@/lib/support-request-access"
 
 const SUPPORT_TYPES: readonly string[] = Object.values(SupportType)
 const SUPPORT_PRIORITIES: readonly string[] = Object.values(SupportPriority)
@@ -109,15 +109,15 @@ export async function getSupportRequests(
   _isAdmin: boolean,
 ): Promise<SupportRequestItem[]> {
   // 인자(tenantId/profileId/isAdmin)는 클라이언트가 임의로 바꿔 호출할 수 있으므로 쓰지 않고,
-  // 로그인 세션에서 사용자·테넌트·처리 권한을 다시 결정한다. (시그니처는 기존 호출부 호환용으로 유지)
+  // 로그인 세션에서 사용자·테넌트·조회 범위를 다시 결정한다. (시그니처는 기존 호출부 호환용으로 유지)
   const user = await getCurrentUser()
   if (!user) throw new Error("UNAUTHORIZED")
-  const canHandle = canHandleSupportRequests(user)
+  const canViewAll = canViewAllSupportRequests(user)
   try {
     const rows = await prisma.supportRequest.findMany({
       where: {
         tenantId: user.tenantId,
-        ...(canHandle ? {} : { authorId: user.profileId }),
+        ...(canViewAll ? {} : { authorId: user.profileId }),
       },
       include: {
         author: { select: { name: true, email: true } },
@@ -140,7 +140,7 @@ export async function getSupportRequestById(id: string): Promise<SupportRequestI
       where: {
         id,
         tenantId: user.tenantId,
-        ...(canHandleSupportRequests(user) ? {} : { authorId: user.profileId }),
+        ...(canViewAllSupportRequests(user) ? {} : { authorId: user.profileId }),
       },
       include: {
         author: { select: { name: true, email: true } },
@@ -197,7 +197,7 @@ export async function createSupportRequest(
 export async function updateSupportRequest(
   input: UpdateSupportRequestInput,
 ): Promise<SupportRequestItem> {
-  // 처리(답변·상태 변경)는 처리 권한자만. 처리자(handledById)는 세션 사용자로 기록한다.
+  // 공식 답변·처리상태 변경은 Developer 전용(H-25). 처리자(handledById)는 세션 사용자로 기록한다.
   const user = await getCurrentUser()
   if (!user) throw new Error("UNAUTHORIZED")
   if (!canHandleSupportRequests(user)) throw new Error("FORBIDDEN")

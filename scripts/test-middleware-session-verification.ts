@@ -141,22 +141,26 @@ async function main() {
   const noCookieLogin = await call("/login")
   check(noCookieLogin.next, "쿠키 없음 + /login → 로그인 화면")
 
-  // ── H-23: JWT_SECRET 부재 ────────────────────────────────────────────────
+  // ── H-23(확정): JWT_SECRET 부재 → 보호 경로 fail-closed ───────────────────
   delete process.env.JWT_SECRET
   const origError = console.error
-  let logged = 0
-  console.error = () => { logged++ }
-  const openApp = await call("/app/x", "garbage")
+  const logs: string[] = []
+  console.error = (...args: unknown[]) => { logs.push(args.map(String).join(" ")) }
+  const noSecretWithCookie = await call("/app/x", real)
+  const noSecretNoCookie = await call("/app/x")
+  const noSecretLogin = await call("/login", real)
   console.error = origError
-  check(openApp.next && openApp.status === 200, "H-23 기본(fail-open): JWT_SECRET 부재 시 쿠키가 있으면 통과(기존 동작) — 서버 측 검증이 계속 담당")
-  check(logged === 1, "H-23 fail-open 은 서버 로그를 1회 남긴다")
-  const openNoCookie = await call("/app/x")
-  check(openNoCookie.status === 307 && openNoCookie.location === "http://localhost:3000/login", "H-23 fail-open 이어도 쿠키 없음은 /login")
-  process.env.NMES_SESSION_STRICT = "true"
-  const closedApp = await call("/app/x", real)
-  check(closedApp.status === 307 && !!closedApp.location?.includes("clear-session"), "H-23 NMES_SESSION_STRICT=true(fail-closed): JWT_SECRET 부재 시 차단")
-  delete process.env.NMES_SESSION_STRICT
+  check(noSecretWithCookie.status === 503 && !noSecretWithCookie.location, "H-23: JWT_SECRET 부재 + 유효해 보이는 쿠키 + /app → 503 차단(리다이렉트 없음)")
+  check(noSecretNoCookie.status === 503, "H-23: JWT_SECRET 부재 + 쿠키 없음 + /app → 503")
+  const bodyText = await (await middleware(new NextRequest("http://localhost:3000/app/x"))).text()
+  check(/서버 인증 설정 오류/.test(bodyText) && !bodyText.includes(TEST_SECRET) && !bodyText.includes(real), "H-23: 503 응답 본문은 설정 오류 안내만 포함하고 비밀값·토큰을 담지 않는다")
+  check(noSecretLogin.next && noSecretLogin.status === 200, "H-23: JWT_SECRET 부재여도 /login 은 리다이렉트 없이 표시(루프 방지)")
+  check(logs.length === 1 && !logs.join(" ").includes(TEST_SECRET) && !logs.join(" ").includes(real), "H-23: 서버 로그는 1회, 비밀값·토큰 미포함")
   process.env.JWT_SECRET = TEST_SECRET
+  process.env.NMES_SESSION_STRICT = "false"
+  const stillClosed = await (async () => { delete process.env.JWT_SECRET; const r = await call("/app/x", real); process.env.JWT_SECRET = TEST_SECRET; return r })()
+  check(stillClosed.status === 503, "H-23: 완화 플래그(NMES_SESSION_STRICT) 같은 우회 설정이 없다 — 항상 fail-closed")
+  delete process.env.NMES_SESSION_STRICT
 
   // ── 범위 불변: matcher / 보호 경로 ────────────────────────────────────────
   check(JSON.stringify(config.matcher) === JSON.stringify(["/app/:path*", "/login"]), "matcher 불변(/app, /login 만) — /api, /pop, /kiosk, light API, NCWatch 는 middleware 대상 아님")
