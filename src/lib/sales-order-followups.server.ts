@@ -24,3 +24,26 @@ export async function loadSalesOrderFollowUps(
     ])
   return { activePlanItems, anyPlanItems, activeWorkOrders, activeShipments, anyShipments, projectOrders, projectPrices, itemsWithProgress }
 }
+
+/**
+ * 확정 수주의 품목 직접 수정 가능 여부를 여러 수주에 대해 한 번에 계산한다 (R-3, 목록 화면용).
+ * 판단 규칙은 canEditSalesOrderItems 와 같다: 생산계획 품목·작업지시·출하·프로젝트 수주/단가·생산/출하 실적 중 하나라도 있으면 수정 불가.
+ */
+export async function loadConfirmedOrderItemsEditable(
+  db: Prisma.TransactionClient,
+  tenantId: string,
+  salesOrderIds: string[],
+): Promise<Set<string>> {
+  if (salesOrderIds.length === 0) return new Set()
+  const [plans, shipments, projectOrders, projectPrices, progress] = await Promise.all([
+    db.productionPlanItem.findMany({ where: { salesOrderItem: { salesOrderId: { in: salesOrderIds } } }, select: { salesOrderItem: { select: { salesOrderId: true } } } }),
+    db.shipmentOrder.findMany({ where: { tenantId, salesOrderId: { in: salesOrderIds } }, select: { salesOrderId: true } }),
+    db.projectOrder.findMany({ where: { tenantId, salesOrderId: { in: salesOrderIds } }, select: { salesOrderId: true } }),
+    db.projectOrderPrice.findMany({ where: { salesOrderId: { in: salesOrderIds } }, select: { salesOrderId: true } }),
+    db.salesOrderItem.findMany({ where: { salesOrderId: { in: salesOrderIds }, OR: [{ producedQty: { gt: 0 } }, { shippedQty: { gt: 0 } }] }, select: { salesOrderId: true } }),
+  ])
+  const blocked = new Set<string>()
+  for (const p of plans) if (p.salesOrderItem) blocked.add(p.salesOrderItem.salesOrderId)
+  for (const r of [...shipments, ...projectOrders, ...projectPrices, ...progress]) if (r.salesOrderId) blocked.add(r.salesOrderId)
+  return new Set(salesOrderIds.filter((id) => !blocked.has(id)))
+}

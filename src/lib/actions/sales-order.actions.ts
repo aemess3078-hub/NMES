@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
-import { SalesOrderStatus } from "@prisma/client"
+import { Prisma, SalesOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { getErrorMessage } from "@/lib/utils"
 import { hasResourcePermission, getCurrentPermissionSnapshot, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
@@ -11,8 +11,8 @@ import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numb
 import { getSalesOrderProgressForTenant } from "@/lib/sales-order-progress.server"
 import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-result"
 import { UserError } from "@/lib/errors/user-error"
-import { assertDeletable, assertManualStatusChange, isTerminalStatus, SALES_ORDER_STATUS_LABEL } from "@/lib/sales-order-status"
-import { loadSalesOrderFollowUps } from "@/lib/sales-order-followups.server"
+import { assertDeletable, assertManualStatusChange, canEditSalesOrderItems, isTerminalStatus, SALES_ORDER_STATUS_LABEL } from "@/lib/sales-order-status"
+import { loadConfirmedOrderItemsEditable, loadSalesOrderFollowUps } from "@/lib/sales-order-followups.server"
 import { createHash } from "node:crypto"
 import { REQUEST_ID_PATTERN } from "@/lib/services/receiving-request.service"
 import { lockSalesOrderItemsForUpdate, withQuantityTransactionRetry } from "@/lib/quantity-concurrency"
@@ -33,8 +33,11 @@ export async function getSalesOrders(tenantId: string) {
     },
     orderBy: { createdAt: "desc" },
   })
+  const editableConfirmed = await loadConfirmedOrderItemsEditable(prisma, tenantId, rows.filter((o) => o.status === "CONFIRMED").map((o) => o.id))
   return rows.map((o) => ({
     ...o,
+    /** 품목 직접 수정 가능 여부(R-3): 작성중, 또는 후속 문서가 없는 확정 수주 */
+    itemsEditable: o.status === "DRAFT" || editableConfirmed.has(o.id),
     totalAmount: o.totalAmount !== null ? Number(o.totalAmount) : null,
     items: o.items.map((i) => ({
       ...i,
@@ -213,6 +216,23 @@ export type UpdateSalesOrderInput = {
   items?: CreateSalesOrderItemInput[]
 }
 
+async function assertValidSalesOrderItems(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  items: CreateSalesOrderItemInput[],
+) {
+  if (items.length === 0) throw new UserError("수주 품목을 1개 이상 입력해 주세요.", "SO_ITEMS_EMPTY")
+  for (const item of items) {
+    if (!Number.isFinite(item.qty) || item.qty <= 0) throw new UserError("수주 수량은 0보다 커야 합니다.", "SO_ITEM_QTY")
+    if (item.unitPrice !== undefined && (!Number.isFinite(item.unitPrice) || item.unitPrice < 0)) {
+      throw new UserError("단가는 0 이상이어야 합니다.", "SO_ITEM_PRICE")
+    }
+  }
+  const ids = Array.from(new Set(items.map((i) => i.itemId)))
+  const found = await tx.item.count({ where: { tenantId, id: { in: ids } } })
+  if (found !== ids.length) throw new UserError("선택한 품목을 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.", "SO_ITEM_NOT_FOUND")
+}
+
 export async function updateSalesOrder(id: string, data: UpdateSalesOrderInput): Promise<ActionResult> {
   try {
     await requireResourcePermission("SALES_ORDER", "UPDATE")
@@ -234,7 +254,7 @@ async function updateSalesOrderImpl(id: string, data: UpdateSalesOrderInput) {
   if (isTerminalStatus(current.status) && (data.status === undefined || data.status === current.status)) {
     throw new UserError(`'${SALES_ORDER_STATUS_LABEL[current.status]}' 상태의 수주는 수정할 수 없습니다.`, "SO_TERMINAL")
   }
-  const canEditItems = current.status === "DRAFT"
+  let canEditItems = current.status === "DRAFT"
 
   await prisma.$transaction(async (tx) => {
     // 수주 행을 잠그고 후속 문서·상태를 다시 확인한다(생산의뢰·출하와 동시에 취소되는 경합 방지).
@@ -245,7 +265,12 @@ async function updateSalesOrderImpl(id: string, data: UpdateSalesOrderInput) {
     if (data.status !== undefined && data.status !== current.status) {
       assertManualStatusChange(current.status, data.status, await loadSalesOrderFollowUps(tx, current.tenantId, id))
     }
+    if (current.status === "CONFIRMED" && data.items) {
+      // R-3: 후속 문서가 없는 확정 수주는 작성중으로 되돌리지 않고 품목을 직접 수정한다. 후속 문서가 있으면 기존대로 수정하지 않는다.
+      canEditItems = canEditSalesOrderItems(current.status, await loadSalesOrderFollowUps(tx, current.tenantId, id))
+    }
     if (canEditItems && data.items) {
+      await assertValidSalesOrderItems(tx, current.tenantId, data.items)
       await tx.salesOrderItem.deleteMany({ where: { salesOrderId: id } })
     }
     const updated = await tx.salesOrder.update({

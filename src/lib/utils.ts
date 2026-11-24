@@ -1,6 +1,6 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { UserError, isSafeUserMessage, sanitizeForLog } from './errors/user-error';
+import { UserError, isSafeUserMessage, sanitizeForLog, REFERENCED_DATA_MESSAGE } from './errors/user-error';
 
 /**
  * Tailwind CSS 클래스 병합 유틸리티
@@ -54,6 +54,8 @@ export function getErrorMessage(error: unknown): string {
 
   if (message === 'FORBIDDEN') return '권한이 없습니다.';
   if (message === 'UNAUTHORIZED') return '로그인이 필요합니다.';
+  // A-26: RESTRICT 외래키 위반(P2003)은 원시 DB 오류 대신 업무 메시지로 안내한다.
+  if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2003') return REFERENCED_DATA_MESSAGE;
   // A-31: 화면에 보여도 되는 메시지(UserError, 한국어 업무 문구)만 통과시킨다.
   // Prisma/SQL/DB/스택/접속 정보가 섞인 영문 내부 오류는 일반 안내문으로 바꾸고, 원인은 서버 로그에만 남긴다.
   if (message) {

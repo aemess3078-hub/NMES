@@ -107,6 +107,19 @@ export function assertDeletable(status: SalesOrderStatusValue, followUps: SalesO
   }
 }
 
+/**
+ * 품목(품목·수량·납기) 직접 수정 가능 여부 (R-3).
+ *  - 작성중: 항상 가능.
+ *  - 확정: 후속 문서(생산계획·작업지시·출하·프로젝트 수주/단가)가 없고 생산·출하 실적도 없을 때만 가능(작성중으로 되돌릴 필요 없음).
+ *    취소된 생산계획·출하 이력도 품목 ID 를 참조하므로 "연결 이력이 있으면" 수정하지 않는다.
+ *  - 그 밖의 상태(생산중 이후 등)는 수정할 수 없다.
+ */
+export function canEditSalesOrderItems(status: SalesOrderStatusValue, followUps: SalesOrderFollowUps): boolean {
+  if (status === "DRAFT") return true
+  if (status === "CONFIRMED") return !hasActiveFollowUps(followUps) && !hasAnyReferences(followUps)
+  return false
+}
+
 export function isTerminalStatus(status: SalesOrderStatusValue): boolean {
   return status === "CLOSED" || status === "CANCELLED"
 }

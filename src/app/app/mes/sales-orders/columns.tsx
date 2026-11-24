@@ -23,6 +23,7 @@ export type SalesOrderRow = {
   orderDate: Date | string
   deliveryDate: Date | string
   status: SalesOrderStatus
+  itemsEditable?: boolean
   items: {
     id: string
     qty: number | string

@@ -49,8 +49,16 @@ export function sanitizeForLog(value: unknown, maxLength = 300): string {
     .slice(0, maxLength)
 }
 
+export const REFERENCED_DATA_MESSAGE = "다른 업무 데이터가 이 항목을 사용(참조)하고 있어 처리할 수 없습니다. 연결된 문서를 먼저 정리한 뒤 다시 시도해 주세요."
+
+/** Prisma 외래키 위반(P2003: RESTRICT 참조가 남은 삭제·변경). 원시 DB 오류 대신 업무 메시지로 바꾼다. */
+function isForeignKeyViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P2003"
+}
+
 export function toUserMessage(error: unknown, fallback: string = GENERIC_ERROR_MESSAGE): string {
   if (error instanceof UserError) return error.message
+  if (isForeignKeyViolation(error)) return REFERENCED_DATA_MESSAGE
   if (error instanceof Error) {
     if (error.message === "UNAUTHORIZED") return AUTH_REQUIRED_MESSAGE
     if (error.message === "FORBIDDEN") return PERMISSION_DENIED_MESSAGE

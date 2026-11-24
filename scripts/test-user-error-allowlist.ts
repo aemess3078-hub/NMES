@@ -8,7 +8,7 @@ import { register } from "tsconfig-paths"
 register({ baseUrl: process.cwd(), paths: { "@/*": ["src/*"] } })
 
 const { getErrorMessage } = require("../src/lib/utils") as typeof import("../src/lib/utils")
-const { UserError, isSafeUserMessage, sanitizeForLog, toUserMessage, GENERIC_ERROR_MESSAGE } = require("../src/lib/errors/user-error") as typeof import("../src/lib/errors/user-error")
+const { UserError, isSafeUserMessage, sanitizeForLog, toUserMessage, GENERIC_ERROR_MESSAGE, REFERENCED_DATA_MESSAGE } = require("../src/lib/errors/user-error") as typeof import("../src/lib/errors/user-error")
 const { actionError } = require("../src/lib/errors/action-result") as typeof import("../src/lib/errors/action-result")
 
 let passed = 0
@@ -50,6 +50,10 @@ ok(getErrorMessage("직접 문자열 오류") === "직접 문자열 오류" && g
 ok(getErrorMessage(new UserError("업무 규칙 위반입니다.")) === "업무 규칙 위반입니다.", "UserError 는 항상 통과")
 ok(!isSafeUserMessage("English only message") && isSafeUserMessage("한글 메시지"), "allowlist: 한글 포함·내부 단서 없음만 허용")
 ok(toUserMessage(new Error("Invalid `prisma`"), "대체") === "대체" && toUserMessage(new Error("UNAUTHORIZED")) !== GENERIC_ERROR_MESSAGE, "toUserMessage 대체 문구·인증 문구")
+// A-26: RESTRICT FK(P2003) 는 업무 메시지로 바뀐다(원시 DB 문구·제약 이름 비노출)
+const fkErr = Object.assign(new Error("Foreign key constraint violated: `Item_x_fkey (index)`"), { code: "P2003" })
+ok(getErrorMessage(fkErr) === REFERENCED_DATA_MESSAGE && toUserMessage(fkErr, "대체") === REFERENCED_DATA_MESSAGE && actionError(fkErr, "대체").error === REFERENCED_DATA_MESSAGE, "A-26 P2003 은 참조 중 업무 메시지로 안내")
+ok(!/Foreign key|fkey|P2003|constraint/i.test(REFERENCED_DATA_MESSAGE) && isSafeUserMessage(REFERENCED_DATA_MESSAGE), "A-26 업무 메시지에 내부 단서 없음")
 const logged: string[] = []
 const original = console.error
 console.error = (...a: unknown[]) => { logged.push(a.map(String).join(" ")) }

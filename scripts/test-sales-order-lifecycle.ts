@@ -90,6 +90,40 @@ async function main() {
     ok(!cancelProject.success && cancelProject.error.includes("프로젝트"), "프로젝트 수주 연결 시 취소 차단")
     ok(!(await so.deleteSalesOrder(d.id)).success, "프로젝트 수주 연결 시 삭제 차단")
 
+    // 9) R-3: 후속 문서가 없는 확정 수주는 작성중으로 되돌리지 않고 품목(품목·수량·납기)을 직접 수정한다
+    const fg2 = await prisma.item.create({ data: { tenantId, code: ('FG2-' + h.suffix).slice(0, 60), name: "fg2", itemType: "FINISHED" } })
+    const r3 = await make("CONFIRMED")
+    const newDue = new Date(Date.now() + 5 * 86400000)
+    const edit1 = await so.updateSalesOrder(r3.id, { deliveryDate: newDue, items: [{ itemId: fg.id, qty: 120, deliveryDate: newDue }, { itemId: fg2.id, qty: 30 }] })
+    const r3After = await prisma.salesOrder.findUniqueOrThrow({ where: { id: r3.id }, include: { items: true } })
+    ok(edit1.success && r3After.status === "CONFIRMED", "R-3 후속 없는 확정 수주는 작성중 복귀 없이 품목 수정(상태 유지)")
+    ok(r3After.items.length === 2 && r3After.items.some((i) => Number(i.qty) === 120) && r3After.items.some((i) => i.itemId === fg2.id && Number(i.qty) === 30), "R-3 품목·수량 변경 반영")
+    ok(r3After.deliveryDate.getTime() === newDue.getTime(), "R-3 납기 변경 반영")
+    const zeroQty = await so.updateSalesOrder(r3.id, { items: [{ itemId: fg.id, qty: 0 }] })
+    ok(!zeroQty.success && zeroQty.error.includes("0보다"), "R-3 수량 0 이하 차단")
+    const emptyItems = await so.updateSalesOrder(r3.id, { items: [] })
+    ok(!emptyItems.success, "R-3 품목 없는 저장 차단")
+    const badItem = await so.updateSalesOrder(r3.id, { items: [{ itemId: "no-such-item", qty: 1 }] })
+    ok(!badItem.success, "R-3 없는 품목 차단")
+    ok((await prisma.salesOrderItem.count({ where: { salesOrderId: r3.id } })) === 2, "R-3 검증 실패 시 기존 품목 유지(롤백)")
+    const listRow = (await so.getSalesOrders(tenantId)).find((o) => o.id === r3.id)!
+    ok(listRow.itemsEditable === true, "R-3 목록: 후속 없는 확정 수주는 itemsEditable")
+    // 후속 문서(생산계획)가 생기면 기존 제한 유지: 품목 변경은 반영되지 않는다
+    await prisma.productionPlan.create({
+      data: { tenantId, siteId: h.siteId, planNo: ('PL3-' + h.suffix).slice(0, 60), planType: "DAILY", startDate: new Date(), endDate: new Date(), status: "CONFIRMED",
+        items: { create: [{ itemId: fg.id, plannedQty: 120, salesOrderItemId: r3After.items.find((i) => i.itemId === fg.id)!.id }] } },
+    })
+    await so.updateSalesOrder(r3.id, { items: [{ itemId: fg.id, qty: 999 }] })
+    const r3Locked = await prisma.salesOrderItem.findMany({ where: { salesOrderId: r3.id } })
+    ok(r3Locked.length === 2 && r3Locked.every((i) => Number(i.qty) !== 999), "R-3 후속 문서가 있으면 품목은 수정되지 않음(기존 제한)")
+    const listRow2 = (await so.getSalesOrders(tenantId)).find((o) => o.id === r3.id)!
+    ok(listRow2.itemsEditable === false, "R-3 목록: 후속 있는 확정 수주는 itemsEditable=false")
+    // 생산중 수주는 품목 수정 불가(범위 확장 없음)
+    const r3b = await make("CONFIRMED")
+    await prisma.salesOrder.update({ where: { id: r3b.id }, data: { status: "IN_PRODUCTION" } })
+    await so.updateSalesOrder(r3b.id, { items: [{ itemId: fg.id, qty: 7 }] })
+    ok((await prisma.salesOrderItem.findFirstOrThrow({ where: { salesOrderId: r3b.id } })).qty.toString() === "100", "R-3 생산중 수주 품목은 수정되지 않음")
+
     // 8) 동시 요청: 취소와 삭제
     const e = await make("CONFIRMED")
     const [r1, r2] = await Promise.all([so.updateSalesOrder(e.id, { status: "CANCELLED" }), so.deleteSalesOrder(e.id)])

@@ -150,7 +150,8 @@ export function SalesOrderFormSheet({
   const isItemEditDisabled =
     mode === "edit" &&
     salesOrder?.status !== undefined &&
-    salesOrder.status !== "DRAFT"
+    salesOrder.status !== "DRAFT" &&
+    !(salesOrder.status === "CONFIRMED" && salesOrder.itemsEditable)
 
   // ─── 저장 핸들러 ────────────────────────────────────────────────────────────
 
@@ -398,7 +399,7 @@ export function SalesOrderFormSheet({
 
             {isItemEditDisabled && (
               <p className="text-[13px] text-muted-foreground">
-                확정 이상 상태에서는 품목을 수정할 수 없습니다.
+                후속 업무(생산계획·출하 등)가 연결된 수주는 품목을 수정할 수 없습니다.
               </p>
             )}
 
