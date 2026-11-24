@@ -30,12 +30,12 @@ async function main() {
   const used = new Set<string>()
   for (const file of walk(join(root, "src"))) {
     const text = readFileSync(file, "utf8")
-    for (const m of text.matchAll(/(?:requireResourcePermission|requireResourceReadAccess|getResourcePermissions|hasCurrentUserResourcePermission)\(\s*["']([A-Z_]+)["']/g)) used.add(m[1])
+    for (const m of Array.from(text.matchAll(/(?:requireResourcePermission|requireResourceReadAccess|getResourcePermissions|hasCurrentUserResourcePermission)\(\s*["']([A-Z_]+)["']/g))) used.add(m[1])
   }
   const mapSrc = readFileSync(join(root, "src/lib/auth/role-permissions.ts"), "utf8")
-  for (const m of mapSrc.matchAll(/^\s*(?:"[a-z-]+"|[a-z]+):\s*"([A-Z_]+)",?\s*$/gm)) used.add(m[1])
+  for (const m of Array.from(mapSrc.matchAll(/^\s*(?:"[a-z-]+"|[a-z]+):\s*"([A-Z_]+)",?\s*$/gm))) used.add(m[1])
   ok(used.size > 20, `코드에서 사용하는 권한 리소스 ${used.size}개 수집`)
-  const missing = [...used].filter((r) => !catalog.ALL_RESOURCES.includes(r))
+  const missing = Array.from(used).filter((r) => !catalog.ALL_RESOURCES.includes(r))
   ok(missing.length === 0, `코드가 쓰는 모든 리소스가 카탈로그에 있다 (누락: ${missing.join(", ") || "없음"})`)
 
   const seedSrc = readFileSync(join(root, "prisma/seed.ts"), "utf8")

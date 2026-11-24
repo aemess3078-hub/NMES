@@ -62,7 +62,10 @@ ok(/if\s*\(tenantUser\.role === "OWNER"\)/.test(rolePermissions), "existing OWNE
 ok(/throw new Error\(ROLE_PERMISSION_DENIED_MESSAGE\)/.test(rolePermissions), "server mutation guard fails before mutation when permission is missing")
 ok(/configured\.has\(permissionKey\(resource,\s*"READ"\)\)/.test(rolePermissions), "menu/page READ filtering only applies when a READ row exists")
 ok(rolePermissions.includes('"material-return": "PURCHASE_ORDER"') && rolePermissions.includes('"equipment-tools": "EQUIPMENT"') && rolePermissions.includes('spc: "QUALITY_INSPECTION"'), "menu/page READ mapping covers routed MES resources without creating new resource codes")
-ok(["SALES_ORDER", "SHIPMENT", "QUOTATION", "COSTING"].every((resource) => permissionActions.includes(`"${resource}"`)), "permission catalog includes seeded sales/quotation/costing resources")
+// S-14: 기본 권한 카탈로그는 src/lib/auth/permission-catalog.ts 로 모였다(서버 액션·시드·초기화 스크립트 공용).
+const permissionCatalogSource = read("src/lib/auth/permission-catalog.ts")
+ok(/permission-catalog/.test(permissionActions) && !/const ALL_RESOURCES\s*=/.test(permissionActions), "permission actions use the shared permission catalog instead of a private copy")
+ok(["SALES_ORDER", "SHIPMENT", "QUOTATION", "COSTING"].every((resource) => permissionCatalogSource.includes(`"${resource}"`)), "permission catalog includes seeded sales/quotation/costing resources")
 
 ok(middleware.includes("x-nmes-pathname"), "middleware forwards pathname to the app layout for direct URL guard")
 ok(layout.includes("getCurrentPermissionSnapshot(user)") && layout.includes("canReadPath(permissionSnapshot, pathname)") && layout.includes("canReadMenuCode(permissionSnapshot, menuCode)"), "app layout applies RolePermission READ to direct URL and Sidebar")

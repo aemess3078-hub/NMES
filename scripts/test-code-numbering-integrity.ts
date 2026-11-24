@@ -370,8 +370,11 @@ async function main() {
   ok(functionBody(purchaseOrder, "src/lib/actions/purchase-order.actions.ts", "createPurchaseOrder").includes("withUniqueBusinessNumberRetry"), "PurchaseOrder create retries orderNo collisions")
   ok(functionBody(shipment, "src/lib/actions/shipment.actions.ts", "createShipment").includes("withUniqueBusinessNumberRetry"), "Shipment create retries shipmentNo collisions")
   ok(materialReturn.includes("BUSINESS_NUMBER_MAX_ATTEMPTS") && materialReturn.includes('isUniqueConstraintError(e, ["tenantId", "returnNo"])'), "MaterialReturn returnNo retry uses canonical unique detection")
-  ok(inventory.includes("BUSINESS_NUMBER_MAX_ATTEMPTS") && inventory.includes('isUniqueConstraintError(error, ["tenantId", "txNo"])'), "InventoryTransaction txNo retry uses canonical unique detection")
-  ok(receiving.includes("BUSINESS_NUMBER_MAX_ATTEMPTS") && receiving.includes('isUniqueConstraintError(error, ["tenantId", "txNo"])'), "Receiving txNo retry uses canonical unique detection")
+  ok(inventory.includes("BUSINESS_NUMBER_MAX_ATTEMPTS") && /isUniqueConstraintError\((?:e|error), \["tenantId", "txNo"\]\)/.test(inventory), "InventoryTransaction txNo retry uses canonical unique detection")
+  const receivingTxNoService = readFileSync(join(root, "src/lib/services/receiving-tx-number.service.ts"), "utf8")
+  ok(receiving.includes("allocateReceivingTxNo(tx, tenantId)") && /pg_advisory_xact_lock/.test(receivingTxNoService) && /\$executeRaw/.test(receivingTxNoService), "Receiving txNo is allocated inside the transaction under an advisory lock (A-02)")
+  ok(receiving.includes("BUSINESS_NUMBER_MAX_ATTEMPTS") && receiving.includes('isUniqueConstraintError(error, ["tenantId", "txNo"])'), "Receiving keeps canonical unique detection as a safety net")
+  ok(!/async function generateTxNo/.test(receiving), "Receiving no longer generates txNo outside the transaction")
   ok(functionBody(outsourcing, "src/lib/actions/outsourcing.actions.ts", "createOutsourcingOrder").includes("withUniqueBusinessNumberRetry"), "Outsourcing order create retries PurchaseOrder orderNo collisions")
 
   await runRetryTargetChecks()
@@ -382,7 +385,14 @@ async function main() {
 
   const databaseUrl = process.env.DATABASE_URL || ""
   if (databaseUrl) {
-    if (!databaseUrl.includes("exampleprojectref0001")) throw new Error("DATABASE_URL is not the Cheongun Supabase project")
+    // 고객사 Supabase project ref 하드코딩 대신 로컬 테스트 DB 가드를 사용한다: 로컬 *_test DB 가 아니면 DB 검사를 건너뛴다(원격 접속 없음).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { evaluateLocalTestDb } = require("./helpers/local-test-db-guard") as { evaluateLocalTestDb: (env?: NodeJS.ProcessEnv) => { ok: boolean; errors: string[] } }
+    const guard = evaluateLocalTestDb(process.env)
+    if (!guard.ok) {
+      console.log(`SKIP DB checks: DATABASE_URL is not a confirmed local *_test database (${guard.errors.length > 0 ? "guard refused" : "no reason"})`)
+      return
+    }
     const duplicateManufacturingNos = await prisma.$queryRaw<Array<{ tenantId: string; manufacturingNo: string; count: number }>>`
       SELECT "tenantId", "manufacturingNo", COUNT(*)::int AS count
       FROM "WorkOrder"

@@ -204,12 +204,18 @@ const planActionSource = readFileSync(
   join(process.cwd(), "src/lib/actions/production-plan.actions.ts"),
   "utf8"
 )
+// S-02: 상태 동기화 헬퍼는 'use server' 모듈 밖(production-plan-sync.ts)으로 옮겨졌다. 같은 단언을 새 위치에서 유지한다.
+const planSyncSource = readFileSync(join(process.cwd(), "src/lib/production-plan-sync.ts"), "utf8")
 assert(
-  planActionSource.includes("evaluateProductionPlanWorkOrderCompletion(plan.items)"),
+  /from "@\/lib\/production-plan-sync"/.test(planActionSource) && !/export async function syncProductionPlanStatus/.test(planActionSource),
+  "상태 동기화 헬퍼는 서버 액션 모듈 밖으로 이동(액션 파일은 import 만 한다)"
+)
+assert(
+  planSyncSource.includes("evaluateProductionPlanWorkOrderCompletion(plan.items)"),
   "생산계획 상태 동기화가 품목별 배정·완료 규칙 사용"
 )
 assert(
-  planActionSource.includes('const FINAL_PLAN_STATUSES: PlanStatus[] = ["COMPLETED", "CANCELLED"]'),
+  planSyncSource.includes('const FINAL_PLAN_STATUSES: PlanStatus[] = ["COMPLETED", "CANCELLED"]'),
   "완료·취소 계획의 기존 종결 상태 의미 유지"
 )
 
