@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db/prisma"
 import { generateCnsMaterialReceiptLotNo } from "@/lib/lot-numbering/lot-number-generator"
 import { revalidatePath } from "next/cache"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -49,6 +49,7 @@ export type CreateLotInput = {
 // ─── LOT 전체 조회 ────────────────────────────────────────────────────────────
 
 export async function getLots(): Promise<LotWithDetails[]> {
+  await requireResourceReadAccess("LOT")
   const lots = await prisma.lot.findMany({
     include: {
       item: {
@@ -252,18 +253,21 @@ async function buildBackwardTree(
 // ─── 정추적 (Forward): 이 LOT → 자식 LOT들 ──────────────────────────────────
 
 export async function getLotForwardTrace(lotId: string): Promise<LotGenealogyNode> {
+  await requireResourceReadAccess("LOT")
   return buildForwardTree(lotId, 0)
 }
 
 // ─── 역추적 (Backward): 이 LOT ← 부모 LOT들 ─────────────────────────────────
 
 export async function getLotBackwardTrace(lotId: string): Promise<LotGenealogyNode> {
+  await requireResourceReadAccess("LOT")
   return buildBackwardTree(lotId, 0)
 }
 
 // ─── LOT 검색 (Traceability 검색용) ──────────────────────────────────────────
 
 export async function searchLotByNo(lotNo: string, tenantId: string) {
+  await requireResourceReadAccess("LOT")
   return prisma.lot.findFirst({
     where: {
       tenantId,

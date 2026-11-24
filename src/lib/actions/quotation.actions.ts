@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { QuotationStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import type { QuotationFormValues } from "@/app/app/mes/quotations/quotation-form-schema"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { generateSalesOrderNo } from "@/lib/actions/sales-order.actions"
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
 
@@ -59,6 +59,7 @@ const QUOTATION_INCLUDE = {
 } as const
 
 export async function getQuotations(): Promise<QuotationWithDetails[]> {
+  await requireResourceReadAccess("QUOTATION")
   const results = await prisma.quotation.findMany({
     include: QUOTATION_INCLUDE,
     orderBy: { createdAt: "desc" },
@@ -67,6 +68,7 @@ export async function getQuotations(): Promise<QuotationWithDetails[]> {
 }
 
 export async function getQuotationById(id: string): Promise<QuotationWithDetails | null> {
+  await requireResourceReadAccess("QUOTATION")
   const result = await prisma.quotation.findUnique({
     where: { id },
     include: QUOTATION_INCLUDE,

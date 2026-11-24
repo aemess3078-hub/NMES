@@ -17,7 +17,7 @@ import {
   formatProductionPlanQuantity,
   summarizeProductionPlanItemAllocation,
 } from "@/lib/production-plan-workorder-integrity"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import {
   lockProductionPlanItemsForUpdate,
   lockWorkOrderForUpdate,
@@ -221,6 +221,7 @@ export type ProductionPlanItemForWorkOrder = {
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
 export async function getWorkOrders(): Promise<WorkOrderWithDetails[]> {
+  await requireResourceReadAccess("WORK_ORDER")
   const workOrders = await prisma.workOrder.findMany({
     include: workOrderInclude,
     orderBy: [{ createdAt: "desc" }],
@@ -461,6 +462,7 @@ export async function getWipInventoryRows(tenantId: string) {
 }
 
 export async function getWorkOrderById(id: string): Promise<WorkOrderWithDetails | null> {
+  await requireResourceReadAccess("WORK_ORDER")
   const workOrder = await prisma.workOrder.findUnique({
     where: { id },
     include: workOrderInclude,

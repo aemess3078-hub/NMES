@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import type { WipUnit } from "@prisma/client"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import {
   lockWorkOrderForUpdate,
   withQuantityTransactionRetry,
@@ -92,6 +92,7 @@ function toScaledQuantity(value: number): bigint | null {
 export async function getWorkOrdersForIssue(
   tenantId: string
 ): Promise<WorkOrderForIssue[]> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const workOrders = await prisma.workOrder.findMany({
     where: {
       tenantId,
@@ -209,6 +210,7 @@ export async function getLotStockByItems(
   itemIds: string[],
   tenantId: string
 ): Promise<Record<string, LotStockOption[]>> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   if (itemIds.length === 0) return {}
 
   const balances = await prisma.inventoryBalance.findMany({

@@ -3,11 +3,12 @@
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
 export async function getItemPrices(tenantId: string) {
+  await requireResourceReadAccess("ITEM_PRICE")
   return prisma.itemPrice.findMany({
     where: { tenantId },
     include: { item: true, partner: true },

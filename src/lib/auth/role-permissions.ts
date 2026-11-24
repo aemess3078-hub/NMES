@@ -209,6 +209,29 @@ export async function requireResourcePermission(
   return snapshot.user
 }
 
+/**
+ * 조회(READ) 서버 액션용 가드. 페이지 접근 규칙(canReadPath/canReadMenuCode)과 동일한 의미를 쓴다:
+ *  - OWNER: 항상 허용
+ *  - 해당 resource 의 READ 행이 권한 매트릭스에 설정되어 있지 않으면 허용(현행 페이지 동작 유지)
+ *  - 설정되어 있으면 isAllowed 값을 따른다
+ * 즉 "화면에서 열 수 있는 사용자만 직접 호출도 가능"하게 하여, 화면은 막혀 있는데 서버 액션은
+ * 직접 호출되는 우회(S-04)만 닫는다. 등록·수정·삭제 가드(requireResourcePermission)와는 다르다.
+ */
+export async function requireResourceReadAccess(
+  resource: string,
+  user?: CurrentUser | null,
+): Promise<CurrentUser> {
+  const snapshot = await getCurrentPermissionSnapshot(user)
+  if (!snapshot) throw new Error("UNAUTHORIZED")
+  if (!snapshot.allAllowed && !snapshot.configured.has(permissionKey(resource, "READ"))) {
+    return snapshot.user
+  }
+  if (!hasResourcePermission(snapshot, resource, "READ")) {
+    throw new Error(ROLE_PERMISSION_DENIED_MESSAGE)
+  }
+  return snapshot.user
+}
+
 export async function getResourcePermissions(
   resource: string,
   user?: CurrentUser | null,

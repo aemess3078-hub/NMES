@@ -1,5 +1,6 @@
 "use server"
 
+import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId } from "@/lib/auth"
 import { isMissingDbObjectError } from "@/lib/db/prisma-error"
@@ -147,6 +148,7 @@ function parseDateRange(filter: DefectStatsFilter): { from: Date; toExclusive: D
 export async function getDefectStats(
   filter: DefectStatsFilter = {}
 ): Promise<DefectStatsResult> {
+  await requireResourceReadAccess("DEFECT_MANAGEMENT")
   const tenantId = await getTenantId()
   const { from, toExclusive } = parseDateRange(filter)
 

@@ -16,7 +16,7 @@ import { requireRole, getTenantId } from "@/lib/auth"
 import { checkDefectCodeReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
 import { type CreateMeasurementInput } from "./inspection-measurement.helpers"
 import { assertInspectionHistoryMutable, validateInspectionMutationContext } from "./quality-inspection-integrity.helpers"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { recordAuditLog } from "@/lib/audit-log"
 import { assertNoAttachmentsForEntity } from "./attachment.actions"
 
@@ -594,6 +594,7 @@ export async function deleteInspectionItem(id: string) {
 export async function getQualityInspections(
   tenantId: string
 ): Promise<QualityInspectionWithDetails[]> {
+  await requireResourceReadAccess("QUALITY_INSPECTION")
   const inspections = await getQualityInspectionRecords(tenantId)
   return inspections.map(serializeQualityInspection)
 }

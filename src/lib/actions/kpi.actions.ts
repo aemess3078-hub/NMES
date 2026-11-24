@@ -1,5 +1,6 @@
 "use server"
 
+import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId } from "@/lib/auth"
 import { actualProductionEquipmentWhere } from "@/lib/equipment-result-attribution"
@@ -489,6 +490,7 @@ export type KpiDashboardData = {
 export async function getKpiDashboardData(
   filterOverride?: Partial<KpiFilter>
 ): Promise<KpiDashboardData> {
+  await requireResourceReadAccess("DASHBOARD")
   const tenantId = await getTenantId()
   const defaults = defaultKpiDateRange()
   const filter: KpiFilter = {

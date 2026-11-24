@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { requireRole, getTenantId } from "@/lib/auth"
 import { getErrorMessage } from "@/lib/utils"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 // ─── 청운커팅 사업계획서 "영업관리 > 프로젝트 단가관리" (PR #52A) ────────────────
 //
@@ -113,6 +113,7 @@ const PRICE_LIST_SELECT = {
 } satisfies Prisma.ProjectOrderPriceSelect
 
 export async function getProjectOrderPriceList(): Promise<ProjectOrderPriceRow[]> {
+  await requireResourceReadAccess("PROJECT_PRICE")
   const tenantId = await getTenantId()
   const rows = await prisma.projectOrderPrice.findMany({
     where: { tenantId },
@@ -160,6 +161,7 @@ export type ProjectOrderPriceDetail = ProjectOrderPriceRow & {
 }
 
 export async function getProjectOrderPriceDetail(id: string): Promise<ProjectOrderPriceDetail> {
+  await requireResourceReadAccess("PROJECT_PRICE")
   const tenantId = await getTenantId()
   const r = await prisma.projectOrderPrice.findFirst({
     where: { id, tenantId },

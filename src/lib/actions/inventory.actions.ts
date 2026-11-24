@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { TransactionType } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { getTenantId, requireRole } from "@/lib/auth"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { BUSINESS_NUMBER_MAX_ATTEMPTS, isUniqueConstraintError, kstDateParts } from "@/lib/business-numbering"
 import { lockInventoryBalancesForUpdate, withQuantityTransactionRetry } from "@/lib/quantity-concurrency"
 
@@ -404,6 +404,7 @@ export async function getGroupedInventoryBalances(): Promise<GroupedInventorySto
 // ─── 트랜잭션 이력 조회 (최신 200건) ──────────────────────────────────────────
 
 export async function getInventoryTransactions(): Promise<InventoryTransactionWithDetails[]> {
+  await requireResourceReadAccess("INVENTORY_TXN")
   const tenantId = await getTenantId()
   const rows = await prisma.inventoryTransaction.findMany({
     where: {

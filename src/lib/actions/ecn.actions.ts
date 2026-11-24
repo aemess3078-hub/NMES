@@ -5,7 +5,7 @@ import { ECNStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { getCurrentUser, requireRole, type CurrentUser } from "@/lib/auth"
 import { isMissingDbObjectError } from "@/lib/db/prisma-error"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 export type ECNDetail = {
   id: string
@@ -95,6 +95,7 @@ export async function getECNs(
   profileId: string,
   isAdmin: boolean,
 ): Promise<ECNWithDetails[]> {
+  await requireResourceReadAccess("ECN")
   try {
     const results = await prisma.engineeringChange.findMany({
       where: {
@@ -112,6 +113,7 @@ export async function getECNs(
 }
 
 export async function getECNById(id: string): Promise<ECNWithDetails | null> {
+  await requireResourceReadAccess("ECN")
   const result = await prisma.engineeringChange.findUnique({
     where: { id },
     include: ECN_INCLUDE,
@@ -133,6 +135,7 @@ export async function getItemsForECN(tenantId: string) {
 }
 
 export async function getCurrentBOM(itemId: string) {
+  await requireResourceReadAccess("ECN")
   return prisma.bOM.findFirst({
     where: { itemId, status: "ACTIVE" },
     include: {
@@ -145,6 +148,7 @@ export async function getCurrentBOM(itemId: string) {
 }
 
 export async function getCurrentRouting(itemId: string) {
+  await requireResourceReadAccess("ECN")
   const itemRouting = await prisma.itemRouting.findFirst({
     where: {
       itemId,

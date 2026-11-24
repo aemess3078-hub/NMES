@@ -1,5 +1,6 @@
 "use server"
 
+import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { prisma } from "@/lib/db/prisma"
 import { getLotGenealogyForTraceability, type LotGenealogyNode } from "./lot-genealogy.helpers"
 
@@ -169,6 +170,7 @@ export async function getManufacturingTraceability(
   manufacturingNo: string,
   tenantId: string,
 ): Promise<ManufacturingTraceability | null> {
+  await requireResourceReadAccess("LOT")
   const trimmed = manufacturingNo.trim()
   if (!trimmed) return null
 
@@ -516,6 +518,7 @@ export async function listManufacturingNos(
   tenantId: string,
   search?: string,
 ): Promise<{ manufacturingNo: string; orderNo: string; itemName: string }[]> {
+  await requireResourceReadAccess("LOT")
   const rows = await prisma.workOrder.findMany({
     where: {
       tenantId,

@@ -5,9 +5,10 @@ import { getTenantId } from "@/lib/auth"
 import { calculateMRP } from "@/lib/services/mrp.service"
 import { suggestOptimalOrder } from "@/lib/services/mrp-ai.service"
 import type { MRPResult } from "@/lib/services/mrp.service"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 export async function getPlansForMRP() {
+  await requireResourceReadAccess("MRP")
   const tenantId = await getTenantId()
 
   return prisma.productionPlan.findMany({
@@ -24,10 +25,12 @@ export async function getPlansForMRP() {
 }
 
 export async function runMRP(planId: string): Promise<MRPResult> {
+  await requireResourceReadAccess("MRP")
   return calculateMRP(planId)
 }
 
 export async function getAISuggestion(mrpResult: MRPResult) {
+  await requireResourceReadAccess("MRP")
   const tenantId = await getTenantId()
   return suggestOptimalOrder(mrpResult, tenantId)
 }

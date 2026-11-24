@@ -7,7 +7,7 @@ import { requireRole, getTenantId } from "@/lib/auth"
 import { getErrorMessage } from "@/lib/utils"
 import { toKstDateKey } from "@/lib/date/kst"
 import { MATERIAL_RETURN_STATUS_TRANSITIONS } from "@/lib/material-return-status"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { BUSINESS_NUMBER_MAX_ATTEMPTS, isUniqueConstraintError } from "@/lib/business-numbering"
 
 // ─── 청운커팅 사업계획서 "자재관리 > 반품관리" (PR #50) ────────────────────────
@@ -95,6 +95,7 @@ const RETURN_LIST_SELECT = {
 } satisfies Prisma.MaterialReturnSelect
 
 export async function getMaterialReturnList(): Promise<MaterialReturnRow[]> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   const rows = await prisma.materialReturn.findMany({
     where: { tenantId },
@@ -135,6 +136,7 @@ export type MaterialReturnDetail = MaterialReturnRow & {
 }
 
 export async function getMaterialReturnDetail(id: string): Promise<MaterialReturnDetail> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   const r = await prisma.materialReturn.findFirst({
     where: { id, tenantId },

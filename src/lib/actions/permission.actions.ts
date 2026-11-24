@@ -198,6 +198,8 @@ export type PermissionMatrix = Record<
 >
 
 export async function getPermissionMatrix(tenantId: string): Promise<PermissionMatrix> {
+  // 권한 매트릭스는 로그인 사용자에게만 제공한다(기존 ensurePermissionMatrix 와 같은 최소 기준).
+  await requireRole("VIEWER")
   const permissions = await getPermissions(tenantId)
   const matrix: PermissionMatrix = {}
 

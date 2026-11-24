@@ -11,9 +11,10 @@ import {
   type CostHistoryItem,
   type CostResult,
 } from "@/lib/services/costing.service"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 export async function getItemsForCosting() {
+  await requireResourceReadAccess("COSTING")
   const tenantId = await getTenantId()
   return prisma.item.findMany({
     where: {
@@ -35,6 +36,7 @@ export async function getBomsForItem(itemId: string) {
 }
 
 export async function getWorkOrdersForItem(itemId: string) {
+  await requireResourceReadAccess("COSTING")
   return prisma.workOrder.findMany({
     where: { itemId, status: "COMPLETED" },
     select: { id: true, orderNo: true, createdAt: true },
@@ -72,11 +74,13 @@ export async function runActualCost(
 }
 
 export async function fetchCostComparison(itemId: string): Promise<CostComparison> {
+  await requireResourceReadAccess("COSTING")
   const tenantId = await getTenantId()
   return getCostComparison(tenantId, itemId)
 }
 
 export async function fetchCostHistory(itemId: string): Promise<CostHistoryItem[]> {
+  await requireResourceReadAccess("COSTING")
   const tenantId = await getTenantId()
   return getCostHistory(tenantId, itemId)
 }
