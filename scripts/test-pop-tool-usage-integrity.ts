@@ -118,6 +118,8 @@ async function runActionScenarios() {
     "@/lib/pop-worktime-operator": { resolveProductionResultTime: ({ endedAt }: any) => ({ startedAt: new Date(0), endedAt }) },
     "@/lib/bom-material-sufficiency": { getWorkOrderMaterialSufficiency: async () => ({}), assertProductionQuantityWithinMaterialLimit: noop },
     "@/lib/quantity-concurrency": { lockWorkOrderOperationForUpdate: noop },
+    // Phase 3: POP 이 재작업 복귀 헬퍼에서 "이 재공이 이미 만든 양품" 만 가져다 쓴다(이 테스트의 공구 사용 검증과 무관 → 0 으로 대체)
+    "@/lib/actions/rework-return.helpers": { getGoodQtySoFarForRoot: async () => 0 },
   }
   const exported: any = {}
   runInNewContext(transpileModule(popActions, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,

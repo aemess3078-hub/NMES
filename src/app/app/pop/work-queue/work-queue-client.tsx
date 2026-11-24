@@ -70,7 +70,20 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
+// 외주출고·외주입고(검사대기) 재공이 있는 공정은 서버가 canWork=false 와 안내 문구를 내려 준다. 작업·실적 등록은 서버도 다시 막는다.
+function isOutsourceHold(row: PopWorkQueueRow): boolean {
+  return row.availabilityLabel === "외주 진행 중" || row.availabilityLabel === "외주 검사 대기"
+}
+
 function AvailabilityBadge({ row }: { row: PopWorkQueueRow }) {
+  if (isOutsourceHold(row)) {
+    return (
+      <Badge variant="outline" className="border-sky-300 bg-sky-50 px-3 py-1 text-[14px] text-sky-800">
+        {row.availabilityLabel}
+      </Badge>
+    )
+  }
+
   if (row.status === "IN_PROGRESS") {
     return (
       <Badge className="bg-amber-500 px-3 py-1 text-[14px] text-white hover:bg-amber-500">
@@ -613,7 +626,15 @@ export function WorkQueueClient({ rows }: { rows: PopWorkQueueRow[] }) {
                 )}
 
                 {/* IN_PROGRESS → 실적등록 버튼 + 인라인 폼 (자재출고 완료 시에만) */}
-                {row.status === "IN_PROGRESS" && row.materialIssuanceReady && (
+                {row.status === "IN_PROGRESS" && isOutsourceHold(row) && (
+                  <p className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[14px] text-sky-800">
+                    {row.availabilityLabel === "외주 진행 중"
+                      ? "외주 진행 중인 재공품입니다. 외주입고·입고검사 합격 처리 후 다음 공정에서 작업할 수 있습니다."
+                      : "외주입고 후 검사 대기 중인 재공품입니다. 외주 입고검사 합격 처리 후 다음 공정에서 작업할 수 있습니다."}
+                  </p>
+                )}
+
+                {row.status === "IN_PROGRESS" && row.materialIssuanceReady && !isOutsourceHold(row) && (
                   <div className="mt-4">
                     {!isFormOpen ? (
                       <div className="space-y-2">

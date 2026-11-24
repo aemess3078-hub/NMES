@@ -3,6 +3,8 @@ import { join } from "node:path"
 import {
   MATERIAL_NOT_ISSUED_MESSAGE,
   OPERATION_RESULT_REQUIRED_MESSAGE,
+  OUTSOURCED_INSPECTION_PENDING_MESSAGE,
+  OUTSOURCED_IN_PROGRESS_MESSAGE,
   PREVIOUS_OPERATION_NOT_COMPLETED_MESSAGE,
   assertDirectOperationStatusRequestAllowed,
   assertOperationResultAllowed,
@@ -45,9 +47,10 @@ throws(() => start({ materialIssuanceReady: false, wipStatus: null }), MATERIAL_
 start({ materialIssuanceReady: true, wipStatus: "WAITING" }); ok(true, "자재출고 후 시작")
 throws(() => start({ wipStatus: "ON_HOLD" }), "보류 중인 재공품", "HOLD WIP 시작 차단")
 throws(() => start({ wipStatus: "REWORK" }), "일반 공정을 시작", "REWORK WIP 일반 시작 차단")
-throws(() => start({ wipStatus: "OUTSOURCED" }), "일반 공정을 시작", "외주 출고 WIP 일반 시작 차단")
+// Phase 3(D-11): 외주 WIP 는 일반 시작이 막히고, 상태에 맞는 외주 전용 안내 문구를 쓴다.
+throws(() => start({ wipStatus: "OUTSOURCED" }), OUTSOURCED_IN_PROGRESS_MESSAGE, "외주 출고 WIP 일반 시작 차단")
 throws(() => start({ wipStatus: "IN_TRANSIT" }), "일반 공정을 시작", "외주 운송 WIP 일반 시작 차단")
-throws(() => start({ wipStatus: "RECEIVED" }), "일반 공정을 시작", "외주 입고 WIP 일반 시작 차단")
+throws(() => start({ wipStatus: "RECEIVED" }), OUTSOURCED_INSPECTION_PENDING_MESSAGE, "외주 입고 WIP 일반 시작 차단")
 result(); ok(true, "진행중 공정 실적등록 허용")
 throws(() => result({ operationStatus: "PENDING" }), "작업시작 후", "시작 전 실적등록 차단")
 throws(() => result({ previousOperationStatuses: ["PENDING"] }), "이전 공정이 완료되지 않아", "실적등록도 선행공정 통제")
