@@ -6,7 +6,19 @@ import { Prisma, PurchaseOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
 import { buildAuditChanges, recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
-import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
+import { withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
+import { allocatePurchaseOrderNo } from "@/lib/services/purchase-order-number.service"
+import { actionError, type ActionResult } from "@/lib/errors/action-result"
+import { UserError } from "@/lib/errors/user-error"
+
+// 외주발주(OS- 접두 또는 note 에 [OUTSOURCING])를 제외하는 공용 조건 (A-04).
+// 예전 NOT:[{note:{contains}}] 는 note 가 NULL 인 일반 발주를 SQL 의 NOT(NULL) = NULL 로 함께 제외했다.
+const NON_OUTSOURCING_PURCHASE_ORDER_WHERE = {
+  AND: [
+    { NOT: { orderNo: { startsWith: "OS-" } } },
+    { OR: [{ note: null }, { NOT: { note: { contains: "[OUTSOURCING]" } } }] },
+  ],
+} satisfies Prisma.PurchaseOrderWhereInput
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
@@ -14,10 +26,7 @@ export async function getPurchaseOrders(tenantId: string) {
   const rows = await prisma.purchaseOrder.findMany({
     where: {
       tenantId,
-      NOT: [
-        { orderNo: { startsWith: "OS-" } },
-        { note: { contains: "[OUTSOURCING]" } },
-      ],
+      ...NON_OUTSOURCING_PURCHASE_ORDER_WHERE,
     },
     include: {
       supplier: true,
@@ -59,10 +68,7 @@ export async function getPendingPurchaseOrdersForReceipt(tenantId: string, siteI
       tenantId,
       siteId,
       status: { in: ["ORDERED", "PARTIAL_RECEIVED"] },
-      NOT: [
-        { orderNo: { startsWith: "OS-" } },
-        { note: { contains: "[OUTSOURCING]" } },
-      ],
+      ...NON_OUTSOURCING_PURCHASE_ORDER_WHERE,
     },
     include: {
       supplier: true,
@@ -144,18 +150,6 @@ export async function getItemPrice(
 
 // ─── Business Logic ───────────────────────────────────────────────────────────
 
-async function generatePurchaseOrderNo(tenantId: string): Promise<string> {
-  const { year } = kstDateParts()
-  const prefix = `PO-${year}-`
-  const last = await prisma.purchaseOrder.findFirst({
-    where: { tenantId, orderNo: { startsWith: prefix } },
-    orderBy: { orderNo: "desc" },
-    select: { orderNo: true },
-  })
-  const seq = last ? (parseInt(last.orderNo.split("-")[2] ?? "0", 10) || 0) + 1 : 1
-  return `${prefix}${String(seq).padStart(3, "0")}`
-}
-
 async function assertPurchaseOrderHasNoOperationalHistory(
   db: Pick<
     Prisma.TransactionClient,
@@ -219,63 +213,75 @@ export async function createPurchaseOrder(
   tenantId: string,
   siteId: string,
   data: CreatePurchaseOrderInput
-) {
-  await requireResourcePermission("PURCHASE_ORDER", "CREATE")
-  const actor = await requireRole("OPERATOR")
-  if (actor.tenantId !== tenantId) throw new Error("FORBIDDEN")
-  const itemsWithStock = await Promise.all(
-    data.items.map(async (item) => {
-      const stock = await getItemCurrentStock(item.itemId, tenantId)
-      return { ...item, stockAtOrder: stock.qtyOnHand }
-    })
-  )
+): Promise<ActionResult> {
+  try {
+    await requireResourcePermission("PURCHASE_ORDER", "CREATE")
+    const actor = await requireRole("OPERATOR")
+    if (actor.tenantId !== tenantId) throw new Error("FORBIDDEN")
+    if (!data.items || data.items.length === 0) throw new UserError("발주 품목을 1개 이상 입력해 주세요.")
+    const itemsWithStock = await Promise.all(
+      data.items.map(async (item) => {
+        const stock = await getItemCurrentStock(item.itemId, tenantId)
+        return { ...item, stockAtOrder: stock.qtyOnHand }
+      })
+    )
 
-  await withUniqueBusinessNumberRetry(async () => {
-    const orderNo = await generatePurchaseOrderNo(tenantId)
-    await prisma.$transaction(async (tx) => {
-    const created = await tx.purchaseOrder.create({
-      data: {
-        tenantId,
-        siteId,
-        supplierId: data.supplierId,
-        orderNo,
-        orderDate: data.orderDate,
-        expectedDate: data.expectedDate,
-        status: data.status,
-        totalAmount: data.totalAmount,
-        currency: data.currency ?? "KRW",
-        note: data.note,
-        items: {
-          create: itemsWithStock.map((item) => ({
-            itemId: item.itemId,
-            qty: item.qty,
-            unitPrice: item.unitPrice,
-            stockAtOrder: item.stockAtOrder,
-            note: item.note,
-          })),
-        },
-      },
-    })
-    await recordAuditLog(tx, {
-      tenantId,
-      actor,
-      entityType: "PurchaseOrder",
-      entityId: created.id,
-      action: "CREATE",
-      afterData: {
-        orderNo,
-        siteId,
-        supplierId: data.supplierId,
-        status: data.status,
-        itemCount: itemsWithStock.length,
-        items: summarizeAuditItems(itemsWithStock, ["itemId", "qty", "unitPrice", "stockAtOrder"]),
-      },
-      menuName: "발주관리",
-    })
-  })
-  }, { fields: ["tenantId", "orderNo"], message: "발주번호 생성 중 중복이 반복되었습니다. 다시 시도해 주세요." })
+    // 발주번호는 트랜잭션 안에서 advisory lock 으로 채번한다(A-03). 번호 형식(PO-연도-순번)은 기존 규칙 유지.
+    // 발주 헤더·품목·감사로그는 한 트랜잭션이라 중간에 실패하면 모두 롤백된다.
+    await withUniqueBusinessNumberRetry(async () => {
+      await prisma.$transaction(async (tx) => {
+        const orderNo = await allocatePurchaseOrderNo(tx, tenantId)
+        const created = await tx.purchaseOrder.create({
+          data: {
+            tenantId,
+            siteId,
+            supplierId: data.supplierId,
+            orderNo,
+            orderDate: data.orderDate,
+            expectedDate: data.expectedDate,
+            status: data.status,
+            totalAmount: data.totalAmount,
+            currency: data.currency ?? "KRW",
+            note: data.note,
+            items: {
+              create: itemsWithStock.map((item) => ({
+                itemId: item.itemId,
+                qty: item.qty,
+                unitPrice: item.unitPrice,
+                stockAtOrder: item.stockAtOrder,
+                note: item.note,
+              })),
+            },
+          },
+        })
+        await recordAuditLog(tx, {
+          tenantId,
+          actor,
+          entityType: "PurchaseOrder",
+          entityId: created.id,
+          action: "CREATE",
+          afterData: {
+            orderNo,
+            siteId,
+            supplierId: data.supplierId,
+            status: data.status,
+            itemCount: itemsWithStock.length,
+            items: summarizeAuditItems(itemsWithStock, ["itemId", "qty", "unitPrice", "stockAtOrder"]),
+          },
+          menuName: "발주관리",
+        })
+      }, { maxWait: 10000, timeout: 30000 })
+    }, { fields: ["tenantId", "orderNo"], message: "발주번호 생성 중 중복이 반복되었습니다. 다시 시도해 주세요." })
+  } catch (error) {
+    return actionError(error, "발주를 등록하지 못했습니다. 입력 내용을 확인한 뒤 다시 시도해 주세요.", "createPurchaseOrder")
+  }
 
-  revalidatePath("/app/mes/purchase-orders")
+  try {
+    revalidatePath("/app/mes/purchase-orders")
+  } catch (error) {
+    console.error("[createPurchaseOrder] post-commit revalidate failed:", error instanceof Error ? error.message.split("\n")[0] : "unknown error")
+  }
+  return { success: true, data: undefined }
 }
 
 export type UpdatePurchaseOrderInput = {

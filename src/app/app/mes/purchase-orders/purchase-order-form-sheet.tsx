@@ -195,7 +195,12 @@ export function PurchaseOrderFormSheet({
       }
 
       if (mode === "create") {
-        await createPurchaseOrder(tenantId, siteId, payload)
+        const result = await createPurchaseOrder(tenantId, siteId, payload)
+        if (!result.success) {
+          // 실패하면 시트를 닫지 않고 입력값을 유지한 채 사유를 보여준다.
+          alert(result.error)
+          return
+        }
       } else if (purchaseOrder) {
         await updatePurchaseOrder(purchaseOrder.id, payload)
       }
