@@ -68,7 +68,8 @@
     "test:check-auth-env": "node scripts/test-check-auth-env.js",
     "test:phase1-authorization": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-phase1-authorization.ts",
     "test:ai-api-authorization": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-ai-api-authorization.ts",
-    "test:numbering-rule-management": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-numbering-rule-management.ts"
+    "test:numbering-rule-management": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-numbering-rule-management.ts",
+    "test:login-lockout": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-login-lockout.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

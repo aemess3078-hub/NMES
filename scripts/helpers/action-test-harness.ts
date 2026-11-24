@@ -20,7 +20,7 @@ process.env.DEFAULT_TENANT_ID ||= "tenant-harness"
 
 register({ baseUrl: process.cwd(), paths: { "@/*": ["src/*"] } })
 
-const session = { token: undefined as string | undefined, extra: {} as Record<string, string> }
+const session = { token: undefined as string | undefined, extra: {} as Record<string, string>, ip: "127.0.0.1" }
 const revalidated: string[] = []
 
 type ModuleLoader = (request: string, parent: unknown, isMain: boolean) => unknown
@@ -39,7 +39,7 @@ moduleInternals._load = function patchedLoad(request: string, parent: unknown, i
         delete: () => undefined,
         getAll: () => [],
       }),
-      headers: async () => new Headers({ "x-forwarded-for": "127.0.0.1" }),
+      headers: async () => new Headers({ "x-forwarded-for": session.ip }),
     }
   }
   if (request === "next/cache") {
@@ -78,6 +78,7 @@ export function loginAs(user: HarnessUser | null) {
     : undefined
 }
 export function setRawToken(token: string | undefined) { session.token = token }
+export function setClientIp(ip: string) { session.ip = ip }
 export function setCookie(name: string, value: string | undefined) {
   if (value === undefined) delete session.extra[name]
   else session.extra[name] = value
@@ -103,7 +104,7 @@ export async function seedHarness(label: string): Promise<Harness> {
   const users = {} as Record<RoleKey, HarnessUser>
   for (const def of defs) {
     const profile = await prisma.profile.create({
-      data: { email: `${def.loginId}@harness.invalid`, name: `${def.key} user` },
+      data: { email: `${def.key.toLowerCase()}-${suffix}@harness.invalid`, name: `${def.key} user` },
     })
     // 개발자 loginId 'test' 는 (tenantId, loginId) 유니크이므로 테넌트마다 한 번만 만든다.
     await prisma.userCredential.create({
@@ -139,6 +140,8 @@ export function isDenied(result: { ok: boolean; message?: string }): boolean {
 export async function cleanupHarness(h: Harness) {
   const tenantId = h.tenantId
   const profileIds = Object.values(h.users).map((u) => u.profileId)
+  const extraCredentials = await prisma.userCredential.findMany({ where: { tenantId }, select: { profileId: true } }).catch(() => [])
+  for (const c of extraCredentials) if (!profileIds.includes(c.profileId)) profileIds.push(c.profileId)
   await prisma.tagCurrentValue.deleteMany({ where: { tag: { connection: { equipment: { tenantId } } } } }).catch(() => undefined)
   await prisma.dataTag.deleteMany({ where: { connection: { equipment: { tenantId } } } }).catch(() => undefined)
   await prisma.equipmentConnection.deleteMany({ where: { equipment: { tenantId } } }).catch(() => undefined)

@@ -3,7 +3,15 @@
 import { prisma } from "@/lib/db/prisma"
 import { OperationStatus, Prisma, WipUnitStatus, WorkOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
+import { headers } from "next/headers"
 import { getTenantId, requireRole } from "@/lib/auth"
+import { createLoginHistoryLog } from "@/lib/login-history"
+import {
+  IP_FAIL_WINDOW_MS,
+  POP_FAIL_LOGIN_ID,
+  countRecentIpFailures,
+  ipFailLimit,
+} from "@/lib/login-lock"
 import {
   assertValidPopPin,
   createPopPinFingerprint,
@@ -55,7 +63,7 @@ export type PopWorkerSession = {
   tenantUserId: string
   name: string
   role: string
-  siteId: string
+  siteId: string | null
   tenantId: string
 }
 
@@ -300,32 +308,56 @@ function formatScaledQty(value: bigint): string {
   return `${sign}${integerPart.toString()}${decimalPart ? `.${decimalPart}` : ""}`
 }
 
+export type PopLoginThrottled = { throttled: true; retryAfterSeconds: number }
+
+// S-07: PIN 실패는 IP 단위로 제한한다. 실패 기록에는 고정 식별자만 남기고 PIN·이름·로그인ID 는 기록하지 않는다.
+async function recordPopLoginFailure(tenantId: string, ipAddress: string | null) {
+  await createLoginHistoryLog({
+    tenantId,
+    loginId: POP_FAIL_LOGIN_ID,
+    eventType: "LOGIN_FAIL",
+    failReason: "INVALID_PASSWORD",
+    ipAddress,
+    userAgent: null,
+  })
+}
+
 export async function popLogin(
   pin: string,
   tenantId: string
-): Promise<PopWorkerSession | null> {
-  // PIN 형식 검증
-  try { assertValidPopPin(pin) } catch { return null }
-
+): Promise<PopWorkerSession | PopLoginThrottled | null> {
   // 서버 env 우선 사용 (클라이언트 쿠키 fallback 무효화)
   const effectiveTenantId = process.env.DEFAULT_TENANT_ID ?? tenantId
-  const hasDefaultTenantEnv = Boolean(process.env.DEFAULT_TENANT_ID)
+
+  let ipAddress: string | null = null
+  try {
+    const h = await headers()
+    ipAddress = h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? h.get("x-real-ip") ?? null
+  } catch {
+    ipAddress = null
+  }
+
+  // IP 단위 실패 한도 초과: PIN 이 맞아도 처리하지 않는다(PIN 추측 오라클 방지)
+  try {
+    const failures = await countRecentIpFailures(prisma, { tenantId: effectiveTenantId, ipAddress, kind: "POP" })
+    if (failures >= ipFailLimit("POP")) {
+      return { throttled: true, retryAfterSeconds: Math.ceil(IP_FAIL_WINDOW_MS / 1000) }
+    }
+  } catch (e) {
+    console.error("[popLogin] throttle check failed:", e instanceof Error ? e.message : "unknown error")
+  }
+
+  // PIN 형식 검증
+  try { assertValidPopPin(pin) } catch {
+    await recordPopLoginFailure(effectiveTenantId, ipAddress)
+    return null
+  }
 
   let popPinFingerprint = ""
-  let failureReason = "UNKNOWN"
-
   try {
     popPinFingerprint = createPopPinFingerprint(effectiveTenantId, pin)
   } catch (e) {
-    failureReason = "FINGERPRINT_ERROR"
-    console.info("[POP_LOGIN_DEBUG]", {
-      clientTenantId: tenantId,
-      hasDefaultTenantId: hasDefaultTenantEnv,
-      effectiveTenantId,
-      pinLength: pin.length,
-      failureReason,
-      error: e instanceof Error ? e.message : String(e),
-    })
+    console.error("[popLogin] fingerprint error:", e instanceof Error ? e.message : "unknown error")
     return null
   }
 
@@ -337,7 +369,6 @@ export async function popLogin(
         mustChangePw: true,
         popPinHash: true,
         profileId: true,
-        loginId: true,
         profile: {
           select: {
             name: true,
@@ -353,39 +384,20 @@ export async function popLogin(
 
     const tenantUser = credential?.profile?.tenantUsers[0]
 
-    if (!credential) {
-      failureReason = "CREDENTIAL_NOT_FOUND"
-    } else if (!credential.popPinHash) {
-      failureReason = "NO_PIN_HASH"
-    } else if (credential.isLocked) {
-      failureReason = "LOCKED"
-    } else if (credential.mustChangePw) {
-      failureReason = "MUST_CHANGE_PW"
-    } else if (!tenantUser) {
-      failureReason = "NO_TENANT_USER"
-    } else if (!tenantUser.isActive) {
-      failureReason = "INACTIVE"
+    // 실패 원인은 로그에 구분해 남기되 개인정보(PIN 길이·지문·이름·로그인ID)는 남기지 않는다.
+    let failureReason: string | null = null
+    if (!credential) failureReason = "CREDENTIAL_NOT_FOUND"
+    else if (!credential.popPinHash) failureReason = "NO_PIN_HASH"
+    else if (credential.isLocked) failureReason = "LOCKED"
+    else if (credential.mustChangePw) failureReason = "MUST_CHANGE_PW"
+    else if (!tenantUser) failureReason = "NO_TENANT_USER"
+    else if (!tenantUser.isActive) failureReason = "INACTIVE"
+
+    if (failureReason) {
+      console.info("[POP_LOGIN]", { failureReason })
+      await recordPopLoginFailure(effectiveTenantId, ipAddress)
+      return null
     }
-
-    // Runtime Log: Vercel에서 정확한 실패 원인 확인용
-    console.info("[POP_LOGIN_DEBUG]", {
-      clientTenantId: tenantId,
-      hasDefaultTenantId: hasDefaultTenantEnv,
-      effectiveTenantId,
-      pinLength: pin.length,
-      fingerprintPrefix: popPinFingerprint.slice(0, 8),
-      foundCredential: Boolean(credential),
-      foundLoginId: credential?.loginId ?? null,
-      hasPopPinHash: Boolean(credential?.popPinHash),
-      isLocked: credential?.isLocked ?? null,
-      mustChangePw: credential?.mustChangePw ?? null,
-      tenantUserFound: Boolean(tenantUser),
-      tenantUserActive: tenantUser?.isActive ?? null,
-      profileName: credential?.profile?.name ?? null,
-      failureReason,
-    })
-
-    if (failureReason !== "UNKNOWN") return null
 
     if (await verifyPopPin(pin, credential!.popPinHash!)) {
       await setPopWorkerSessionCookie({
@@ -401,17 +413,18 @@ export async function popLogin(
         tenantUserId: tenantUser!.id,
         name: credential!.profile.name,
         role: tenantUser!.role,
-        siteId: tenantUser!.siteId ?? "site-a",
+        // S-08: 사업장이 지정되지 않은 작업자에게 데모 사업장("site-a")을 주지 않는다. 미지정은 null 그대로 전달한다.
+        siteId: tenantUser!.siteId ?? null,
         tenantId: effectiveTenantId,
       }
     }
 
-    // bcrypt compare failed
-    console.info("[POP_LOGIN_DEBUG] failureReason=HASH_MISMATCH")
+    console.info("[POP_LOGIN]", { failureReason: "HASH_MISMATCH" })
+    await recordPopLoginFailure(effectiveTenantId, ipAddress)
     return null
 
   } catch (e) {
-    console.error("[popLogin] unexpected error:", e instanceof Error ? e.message : e)
+    console.error("[popLogin] unexpected error:", e instanceof Error ? e.message.split("\n")[0] : "unknown error")
     return null
   }
 }

@@ -3,8 +3,15 @@ import { prisma } from '@/lib/db/prisma'
 import { verifyPassword } from '@/lib/password'
 import { signAuthToken, NMES_SESSION_COOKIE, SESSION_COOKIE_OPTIONS } from '@/lib/jwt'
 import { createLoginHistoryLog, extractClientIp } from '@/lib/login-history'
+import {
+  FAIL_LOCK_THRESHOLD,
+  IP_FAIL_WINDOW_MS,
+  countRecentIpFailures,
+  evaluateAccountLock,
+  ipFailLimit,
+  lockRemainingMinutes,
+} from '@/lib/login-lock'
 
-const FAIL_LOCK_THRESHOLD = 5
 const DEFAULT_TENANT_ID = process.env.DEFAULT_TENANT_ID ?? 'tenant-demo-001'
 
 const GENERIC_FAIL_MESSAGE = '아이디 또는 비밀번호가 올바르지 않습니다.'
@@ -32,6 +39,15 @@ export async function POST(req: NextRequest) {
   const tenantId = DEFAULT_TENANT_ID
 
   try {
+    // S-06: 같은 IP 의 최근 실패가 한도를 넘으면 자격 증명 조회 전에 차단한다(계정 잠금과 별도, DB 기반이라 다중 인스턴스에서도 유효).
+    const ipFailures = await countRecentIpFailures(prisma, { tenantId, ipAddress: ip, kind: 'PASSWORD' })
+    if (ipFailures >= ipFailLimit('PASSWORD')) {
+      return NextResponse.json(
+        { success: false, message: '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' },
+        { status: 429, headers: { 'Retry-After': String(Math.ceil(IP_FAIL_WINDOW_MS / 1000)) } },
+      )
+    }
+
     // UserCredential 조회 (Profile, TenantUser 포함)
     const credential = await prisma.userCredential.findUnique({
       where: { tenantId_loginId: { tenantId, loginId: normalizedLoginId } },
@@ -45,10 +61,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, message: GENERIC_FAIL_MESSAGE }, { status: 401 })
     }
 
-    // 잠금 여부 확인
-    if (credential.isLocked) {
+    // 잠금 여부 확인 — 자동 잠금은 일정 시간 후 자동 해제된다(관리자 직접 해제도 가능). lockedAt 없는 수동 잠금은 계속 유지.
+    let lockState = evaluateAccountLock(credential)
+    if (lockState === 'COOLDOWN_EXPIRED') {
+      await prisma.userCredential.update({
+        where: { id: credential.id },
+        data: { failCount: 0, isLocked: false, lockedAt: null },
+      })
+      credential.failCount = 0
+      credential.isLocked = false
+      lockState = 'OPEN'
+    }
+    if (lockState === 'LOCKED') {
       await createLoginHistoryLog({ tenantId, loginId: normalizedLoginId, profileId: credential.profileId, eventType: 'LOGIN_FAIL', failReason: 'LOCKED', ipAddress: ip, userAgent: ua })
-      return NextResponse.json({ success: false, message: '계정이 잠겨 있습니다. 관리자에게 문의해 주세요.' }, { status: 403 })
+      const minutes = lockRemainingMinutes(credential.lockedAt)
+      const when = minutes && minutes > 0 ? ` 약 ${minutes}분 후 다시 시도하거나` : ''
+      return NextResponse.json({ success: false, message: `계정이 잠겨 있습니다.${when} 관리자에게 문의해 주세요.` }, { status: 403 })
     }
 
     // TenantUser 조회 및 활성 확인
@@ -65,17 +93,19 @@ export async function POST(req: NextRequest) {
     const isPasswordValid = await verifyPassword(password, credential.passwordHash)
 
     if (!isPasswordValid) {
-      const newFailCount = credential.failCount + 1
-      const shouldLock = newFailCount >= FAIL_LOCK_THRESHOLD
-
-      await prisma.userCredential.update({
+      // 동시 실패 요청이 서로의 증가분을 덮어쓰지 않도록 원자적으로 증가시킨다.
+      const updated = await prisma.userCredential.update({
         where: { id: credential.id },
-        data: {
-          failCount: newFailCount,
-          isLocked: shouldLock,
-          lockedAt: shouldLock ? new Date() : undefined,
-        },
+        data: { failCount: { increment: 1 } },
+        select: { failCount: true, isLocked: true },
       })
+      const shouldLock = updated.failCount >= FAIL_LOCK_THRESHOLD
+      if (shouldLock && !updated.isLocked) {
+        await prisma.userCredential.update({
+          where: { id: credential.id },
+          data: { isLocked: true, lockedAt: new Date() },
+        })
+      }
 
       await createLoginHistoryLog({ tenantId, loginId: normalizedLoginId, profileId: credential.profileId, eventType: 'LOGIN_FAIL', failReason: 'INVALID_PASSWORD', ipAddress: ip, userAgent: ua })
 

@@ -3437,6 +3437,7 @@ model LoginHistory {
   @@index([tenantId])
   @@index([profileId])
   @@index([loginId, createdAt])
+  @@index([ipAddress, createdAt])
 }
 
 // ─── Support Request ──────────────────────────────────────────────────────────

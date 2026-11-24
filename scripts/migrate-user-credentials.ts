@@ -12,6 +12,7 @@
 
 import { PrismaClient } from "@prisma/client"
 import bcrypt from "bcryptjs"
+import { generateTempPassword } from "../src/lib/password"
 
 const prisma = new PrismaClient()
 const isDryRun = !process.argv.includes("--apply")
@@ -19,15 +20,6 @@ const SALT_ROUNDS = 12
 
 function normalizeLoginId(loginId: string): string {
   return loginId.trim().toLowerCase()
-}
-
-function generateTempPassword(): string {
-  const lower = Math.random().toString(36).slice(2, 6)
-  const upper = Math.random().toString(36).slice(2, 6).toUpperCase()
-  const digits = Math.floor(Math.random() * 90 + 10).toString()
-  const special = "!@#$%"[Math.floor(Math.random() * 5)]
-  const raw = lower + upper + digits + special
-  return raw.split("").sort(() => Math.random() - 0.5).join("")
 }
 
 async function generateUniqueLoginId(

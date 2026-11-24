@@ -293,6 +293,13 @@ function WorkerLoginForm({ onBack }: { onBack: () => void }) {
     try {
       const result = await popLogin(completedPin, getLoginTenantId())
 
+      if (result && "throttled" in result) {
+        setError("로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.")
+        setPin("")
+        setLoading(false)
+        return
+      }
+
       if (!result) {
         setError("등록되지 않았거나 사용할 수 없는 작업자 PIN입니다. 관리자에게 PIN 등록 또는 상태 확인을 요청하세요.")
         setPin("")
