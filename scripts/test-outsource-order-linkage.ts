@@ -25,7 +25,7 @@ check("PurchaseOrderItem has nullable workOrderOperationId", () => {
   assert.match(schema, /model PurchaseOrderItem[\s\S]*workOrderOperationId\s+String\?/)
 })
 check("PurchaseOrderItem links to WorkOrderOperation with an explicit relation", () => {
-  assert.match(schema, /workOrderOperation\s+WorkOrderOperation\?\s+@relation\("OutsourcingOperationPurchaseItems", fields: \[workOrderOperationId\], references: \[id\]\)/)
+  assert.match(schema, /workOrderOperation\s+WorkOrderOperation\?\s+@relation\("OutsourcingOperationPurchaseItems", fields: \[workOrderOperationId\], references: \[id\](?:, onDelete: Restrict)?\)/)
 })
 check("WorkOrderOperation exposes 1:N purchaseOrderItems for multiple outsource orders", () => {
   assert.match(schema, /purchaseOrderItems\s+PurchaseOrderItem\[\]\s+@relation\("OutsourcingOperationPurchaseItems"\)/)
