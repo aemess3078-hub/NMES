@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { buildDefaultPermissionRows } from '../src/lib/auth/permission-catalog';
 import {
   PrismaClient,
   TenantStatus,
@@ -1347,97 +1348,10 @@ async function seedProductionPlans() {
 }
 
 async function seedRolePermissions() {
-  const ALL_ACTIONS: PermissionAction[] = [
-    PermissionAction.READ,
-    PermissionAction.CREATE,
-    PermissionAction.UPDATE,
-    PermissionAction.DELETE,
-    PermissionAction.APPROVE,
-    PermissionAction.EXPORT,
-  ];
-
-  const ALL_RESOURCES = [
-    'PRODUCTION_PLAN', 'WORK_ORDER', 'ITEM', 'BOM', 'ROUTING',
-    'INVENTORY', 'QUALITY_INSPECTION', 'EQUIPMENT', 'COMMON_CODE',
-    'USER_MANAGEMENT', 'AUDIT_LOG', 'APPROVAL', 'REPORT',
-  ];
-
-  const MANAGER_PERMS: Record<string, PermissionAction[]> = {
-    PRODUCTION_PLAN:     [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    WORK_ORDER:          [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    ITEM:                [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    BOM:                 [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    ROUTING:             [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    INVENTORY:           [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    QUALITY_INSPECTION:  [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    EQUIPMENT:           [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    COMMON_CODE:         [PermissionAction.READ],
-    USER_MANAGEMENT:     [PermissionAction.READ],
-    AUDIT_LOG:           [PermissionAction.READ],
-    APPROVAL:            [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.APPROVE],
-    REPORT:              [PermissionAction.READ, PermissionAction.EXPORT],
-  };
-
-  const OPERATOR_PERMS: Record<string, PermissionAction[]> = {
-    PRODUCTION_PLAN:     [PermissionAction.READ],
-    WORK_ORDER:          [PermissionAction.READ, PermissionAction.UPDATE],
-    ITEM:                [PermissionAction.READ],
-    BOM:                 [PermissionAction.READ],
-    ROUTING:             [PermissionAction.READ],
-    INVENTORY:           [PermissionAction.READ, PermissionAction.CREATE, PermissionAction.UPDATE],
-    QUALITY_INSPECTION:  [PermissionAction.READ, PermissionAction.CREATE],
-    EQUIPMENT:           [PermissionAction.READ],
-    COMMON_CODE:         [PermissionAction.READ],
-    APPROVAL:            [PermissionAction.READ, PermissionAction.CREATE],
-    REPORT:              [PermissionAction.READ],
-  };
-
-  const VIEWER_RESOURCES = [
-    'PRODUCTION_PLAN', 'WORK_ORDER', 'ITEM', 'BOM', 'ROUTING',
-    'INVENTORY', 'QUALITY_INSPECTION', 'EQUIPMENT', 'COMMON_CODE',
-    'APPROVAL', 'REPORT',
-  ];
-
-  type PermRow = {
-    tenantId: string;
-    role: UserRole;
-    resource: string;
-    action: PermissionAction;
-    isAllowed: boolean;
-  };
-
-  const rows: PermRow[] = [];
-
-  // OWNER & ADMIN: all resources, all actions
-  for (const role of [UserRole.OWNER, UserRole.ADMIN]) {
-    for (const resource of ALL_RESOURCES) {
-      for (const action of ALL_ACTIONS) {
-        rows.push({ tenantId: IDS.tenant, role, resource, action, isAllowed: true });
-      }
-    }
-  }
-
-  // MANAGER
-  for (const [resource, actions] of Object.entries(MANAGER_PERMS)) {
-    for (const action of actions) {
-      rows.push({ tenantId: IDS.tenant, role: UserRole.MANAGER, resource, action, isAllowed: true });
-    }
-  }
-
-  // OPERATOR
-  for (const [resource, actions] of Object.entries(OPERATOR_PERMS)) {
-    for (const action of actions) {
-      rows.push({ tenantId: IDS.tenant, role: UserRole.OPERATOR, resource, action, isAllowed: true });
-    }
-  }
-
-  // VIEWER: READ only on selected resources
-  for (const resource of VIEWER_RESOURCES) {
-    rows.push({ tenantId: IDS.tenant, role: UserRole.VIEWER, resource, action: PermissionAction.READ, isAllowed: true });
-  }
-
+  // 역할별 기본 권한은 src/lib/auth/permission-catalog.ts 하나만 사용한다(S-14).
+  // skipDuplicates 이므로 이미 있는 행(고객사가 바꾼 값 포함)은 덮어쓰지 않는다.
   await prisma.rolePermission.createMany({
-    data: rows,
+    data: buildDefaultPermissionRows(IDS.tenant),
     skipDuplicates: true,
   });
 }

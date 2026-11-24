@@ -71,7 +71,9 @@
     "test:numbering-rule-management": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-numbering-rule-management.ts",
     "test:login-lockout": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-login-lockout.ts",
     "test:receiving-integrity": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-receiving-integrity.ts",
-    "test:reference-delete-checks": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-reference-delete-checks.ts"
+    "test:reference-delete-checks": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-reference-delete-checks.ts",
+    "db:ensure-permissions": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/ensure-permissions.ts",
+    "test:permission-catalog": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\",\\\"target\\\":\\\"es2019\\\"}\" --project tsconfig.json scripts/test-permission-catalog.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",
