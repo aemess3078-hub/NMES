@@ -1,5 +1,6 @@
 "use client"
 
+import { CompletionTabs, initialCompletionTab, type CompletionTab } from "@/components/common/completion-tabs"
 import Link from "next/link"
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -41,6 +42,11 @@ export function PlanDataTable({ data, sites, items, tenantId, permissions, initi
       plan.items.some((item) => item.salesOrderItem?.salesOrder.id === initialSalesOrderId)
     )
   }, [data, initialSalesOrderId])
+  // 진행 / 완료 이력 탭: 완료된 계획은 별도 탭에서 조회한다.
+  const activeData = useMemo(() => visibleData.filter((plan) => plan.status !== "COMPLETED"), [visibleData])
+  const completedData = useMemo(() => visibleData.filter((plan) => plan.status === "COMPLETED"), [visibleData])
+  const [tab, setTab] = useState<CompletionTab>(() => initialCompletionTab(activeData.length, completedData.length))
+  const tabData = tab === "completed" ? completedData : activeData
   const contextSalesOrderNo = useMemo(() => {
     if (!initialSalesOrderId) return null
     for (const plan of visibleData) {
@@ -120,7 +126,7 @@ export function PlanDataTable({ data, sites, items, tenantId, permissions, initi
     canDelete: permissions.canDelete,
   })
 
-  const filterableColumns = [
+  const baseFilters = [
     {
       id: "status" as keyof PlanWithDetails,
       title: "상태",
@@ -143,9 +149,13 @@ export function PlanDataTable({ data, sites, items, tenantId, permissions, initi
     },
   ]
 
+  // 완료 이력 탭에서는 상태가 모두 '완료'라 상태 필터를 숨긴다.
+  const filterableColumns = tab === "completed" ? baseFilters.filter((f) => f.id !== "status") : baseFilters
+
   return (
     <div className="space-y-4">
-      {permissions.canCreate && (
+      <CompletionTabs value={tab} onChange={setTab} activeCount={activeData.length} completedCount={completedData.length} />
+      {permissions.canCreate && tab === "active" && (
         <div className="flex justify-end">
           <Button
             onClick={() => {
@@ -174,8 +184,9 @@ export function PlanDataTable({ data, sites, items, tenantId, permissions, initi
       )}
 
       <DataTable
+        key={tab}
         columns={columns}
-        data={visibleData}
+        data={tabData}
         searchableColumns={[
           { id: "planNo" as keyof PlanWithDetails, title: "계획번호 검색..." },
         ]}

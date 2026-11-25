@@ -1,5 +1,6 @@
 "use client"
 
+import { CompletionTabs, initialCompletionTab, type CompletionTab } from "@/components/common/completion-tabs"
 import { WorkOrderImportButton } from "./work-order-import-button"
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -221,6 +222,11 @@ export function WorkOrderDataTable({
     if (!initialProductionPlanId) return data
     return data.filter((workOrder) => workOrder.productionPlanItem?.planId === initialProductionPlanId)
   }, [data, initialProductionPlanId])
+  // 진행 / 완료 이력 탭: 완료된 작업지시는 별도 탭에서 조회한다(서버 조회는 그대로, 화면에서만 나눈다).
+  const activeData = useMemo(() => visibleData.filter((workOrder) => workOrder.status !== "COMPLETED"), [visibleData])
+  const completedData = useMemo(() => visibleData.filter((workOrder) => workOrder.status === "COMPLETED"), [visibleData])
+  const [tab, setTab] = useState<CompletionTab>(() => initialCompletionTab(activeData.length, completedData.length))
+  const tabData = tab === "completed" ? completedData : activeData
   const contextPlanNo = useMemo(() => {
     if (!initialProductionPlanId) return null
     return productionPlanItems.find((item) => item.plan.id === initialProductionPlanId)?.plan.planNo ?? null
@@ -289,7 +295,7 @@ export function WorkOrderDataTable({
     canMutate,
   })
 
-  const filterableColumns = [
+  const baseFilters = [
     {
       id: "status" as keyof WorkOrderWithDetails,
       title: "상태",
@@ -303,9 +309,12 @@ export function WorkOrderDataTable({
     },
   ]
 
+  // 완료 이력 탭에서는 상태가 모두 '완료'라 상태 필터를 숨긴다.
+  const filterableColumns = tab === "completed" ? [] : baseFilters
+
   return (
     <div className="space-y-4">
-      {canMutate && (
+      {canMutate && tab === "active" && (
         <div className="flex justify-end gap-2">
           <WorkOrderImportButton />
           <Button
@@ -321,6 +330,8 @@ export function WorkOrderDataTable({
         </div>
       )}
 
+      <CompletionTabs value={tab} onChange={setTab} activeCount={activeData.length} completedCount={completedData.length} />
+
       {initialProductionPlanId && (
         <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-[14px] text-blue-800">
           <span>
@@ -335,8 +346,9 @@ export function WorkOrderDataTable({
       )}
 
       <DataTable
+        key={tab}
         columns={columns}
-        data={visibleData}
+        data={tabData}
         searchableColumns={[
           { id: "workOrderInfo" as keyof WorkOrderWithDetails, title: "작업지시/제조번호" },
           { id: "itemName" as keyof WorkOrderWithDetails, title: "품목명" },
