@@ -88,6 +88,7 @@
     "test:stock-search-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-stock-search-db.ts",
     "test:phase4b-security-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-phase4b-security-db.ts",
     "test:ncwatch-auth-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-ncwatch-auth-db.ts",
+    "test:ncwatch-snapshot-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-ncwatch-snapshot-db.ts",
     "test:mrp-engine": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-mrp-engine.ts",
     "test:audit-log-format": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-audit-log-format.ts",
     "test:excel-import-recovery-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-excel-import-recovery-db.ts",

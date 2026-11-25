@@ -5,6 +5,7 @@ import { getTenantId } from "@/lib/auth"
 import { isMissingDbObjectError, isSchemaCompatibilityError } from "@/lib/db/prisma-error"
 import { Prisma } from "@prisma/client"
 import { monitoringEligibleEquipmentWhere } from "@/lib/actions/equipment-monitoring.utils"
+import { getLatestEvents, getLatestSnapshots } from "@/lib/ncwatch/latest-values.server"
 
 // reportDate는 Agent가 한국 날짜 문자열("YYYY-MM-DD")을 UTC midnight으로 저장한다.
 // Vercel 서버는 UTC이므로 setHours(0,0,0,0)은 UTC 기준이 돼 KST 날짜와 어긋난다.
@@ -56,44 +57,16 @@ function normalizePercent(value: unknown): number | null {
 }
 
 async function getLatestSnapshotFallbacks(tagIds: string[]): Promise<Map<string, LatestTagValue>> {
-  if (tagIds.length === 0) return new Map()
-
-  const latestSnapshots = await prisma.$queryRaw<Array<{ tagId: string; value: string | null; timestamp: Date }>>(
-    Prisma.sql`
-      SELECT DISTINCT ON ("tagId") "tagId", "value", "timestamp"
-      FROM "TagSnapshot"
-      WHERE "tagId" IN (${Prisma.join(tagIds)})
-      ORDER BY "tagId", "timestamp" DESC
-    `,
-  )
-  const values = new Map<string, LatestTagValue>()
-  for (const snapshot of latestSnapshots) {
-    values.set(snapshot.tagId, snapshot)
-  }
-  return values
+  // A-28: 태그별 최신 1건만 읽는다(LATERAL + LIMIT 1)
+  return getLatestSnapshots(tagIds)
 }
 
 async function getLatestEquipmentEvents(equipmentIds: string[]): Promise<Map<string, LatestEquipmentEvent>> {
   if (equipmentIds.length === 0) return new Map()
-
-  const latestEvents = await prisma.$queryRaw<
-    Array<{
-      equipmentId: string
-      eventType: string
-      startedAt: Date
-      endedAt: Date | null
-    }>
-  >(
-    Prisma.sql`
-      SELECT DISTINCT ON ("equipmentId") "equipmentId", "eventType", "startedAt", "endedAt"
-      FROM "EquipmentEvent"
-      WHERE "equipmentId" IN (${Prisma.join(equipmentIds)})
-      ORDER BY "equipmentId", "startedAt" DESC
-    `,
-  )
+  const latest = await getLatestEvents(equipmentIds)
   const values = new Map<string, LatestEquipmentEvent>()
   for (const equipmentId of equipmentIds) values.set(equipmentId, null)
-  for (const event of latestEvents) values.set(event.equipmentId, event)
+  for (const event of Array.from(latest.values())) values.set(event.equipmentId, event)
   return values
 }
 
@@ -245,22 +218,14 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
       where: monitoringEligibleEquipmentWhere(tenantId),
       include: {
         workCenter: { select: { name: true } },
-        events: {
-          orderBy: { startedAt: "desc" },
-          take: 1,
-        },
         connections: {
           where: { isActive: true },
           include: {
             tags: {
               where: { isActive: true, isEnabled: true, isVisible: true },
               orderBy: [{ displayOrder: "asc" }, { tagCode: "asc" }],
-              include: {
-                snapshots: {
-                  orderBy: { timestamp: "desc" },
-                  take: 1,
-                },
-              },
+              // A-29: 스냅샷은 값이 바뀔 때·15분마다만 쌓이므로 "마지막 수신" 은 매 수신마다 갱신되는 현재값을 우선한다
+              include: { currentValue: { select: { value: true, timestamp: true } } },
             },
           },
         },
@@ -273,6 +238,9 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
       today,
       todayEnd,
     )
+    // A-28: 태그·설비마다 최신 1건만 한 번에 조회한다(관계별 take:1 반복 조회 제거)
+    const latestSnapshots = await getLatestSnapshots(equipments.flatMap((eq) => eq.connections.flatMap((c) => c.tags.map((t) => t.id))))
+    const latestEvents = await getLatestEquipmentEvents(equipments.map((eq) => eq.id))
 
     return equipments.map((eq) => {
       const tags = eq.connections
@@ -289,7 +257,7 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
         equipmentType: eq.equipmentType,
         status: eq.status,
         workCenter: eq.workCenter,
-        latestEvent: eq.events[0] ?? null,
+        latestEvent: latestEvents.get(eq.id) ?? null,
         openRepairs: 0,
         lastCheckResult: null,
         ncwatchTodayPartCount: todayPartCounts?.get(eq.id) ?? null,
@@ -297,8 +265,8 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
           tagCode: tag.tagCode,
           displayName: tag.displayName,
           unit: tag.unit,
-          latestValue: tag.snapshots[0]?.value ?? null,
-          timestamp: tag.snapshots[0]?.timestamp ?? null,
+          latestValue: tag.currentValue?.value ?? latestSnapshots.get(tag.id)?.value ?? null,
+          timestamp: tag.currentValue?.timestamp ?? latestSnapshots.get(tag.id)?.timestamp ?? null,
         })),
       }
     })
@@ -310,10 +278,6 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
         where: monitoringEligibleEquipmentWhere(tenantId),
         include: {
           workCenter: { select: { name: true } },
-          events: {
-            orderBy: { startedAt: "desc" },
-            take: 1,
-          },
           connections: {
             where: { isActive: true },
             select: {
@@ -321,14 +285,11 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
                 where: { isActive: true },
                 orderBy: { tagCode: "asc" },
                 select: {
+                  id:          true,
                   tagCode:     true,
                   displayName: true,
                   unit:        true,
-                  snapshots: {
-                    orderBy: { timestamp: "desc" },
-                    take: 1,
-                    select: { value: true, timestamp: true },
-                  },
+                  currentValue: { select: { value: true, timestamp: true } },
                 },
               },
             },
@@ -336,6 +297,8 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
         },
         orderBy: { code: "asc" },
       })
+      const fbSnapshots = await getLatestSnapshots(equipments.flatMap((eq) => eq.connections.flatMap((c) => c.tags.map((t) => t.id))))
+      const fbEvents = await getLatestEquipmentEvents(equipments.map((eq) => eq.id))
 
       return equipments.map((eq) => {
         const tags = eq.connections
@@ -349,7 +312,7 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
           equipmentType: eq.equipmentType,
           status: eq.status,
           workCenter: eq.workCenter,
-          latestEvent: eq.events[0] ?? null,
+          latestEvent: fbEvents.get(eq.id) ?? null,
           openRepairs: 0,
           lastCheckResult: null,
           ncwatchTodayPartCount: null,
@@ -357,8 +320,8 @@ export async function getEquipmentMonitorData(): Promise<EquipmentMonitorRow[]> 
             tagCode: tag.tagCode,
             displayName: tag.displayName,
             unit: tag.unit,
-            latestValue: tag.snapshots[0]?.value ?? null,
-            timestamp: tag.snapshots[0]?.timestamp ?? null,
+            latestValue: tag.currentValue?.value ?? fbSnapshots.get(tag.id)?.value ?? null,
+            timestamp: tag.currentValue?.timestamp ?? fbSnapshots.get(tag.id)?.timestamp ?? null,
           })),
         }
       })

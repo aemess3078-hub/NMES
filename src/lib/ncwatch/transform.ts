@@ -3,9 +3,11 @@ import { prisma } from "@/lib/db/prisma"
 import type { MachineStatusPayload } from "./types"
 
 // ─── 설정 ────────────────────────────────────────────────────────────────────
-// 기본 60초. NCWATCH_SNAPSHOT_INTERVAL_MS 환경변수로 조정 가능.
+// A-29: 값이 바뀌면 즉시 저장하고, 같은 값은 기본 15분(900초)마다 한 번만 저장한다(알람 발생·해제는 값 변경이라 즉시 저장).
+//  - 스냅샷 행 수에 의존하는 통계는 없다(가동률·부품수는 NCWatch 일보, 최신값·최종 수신 시각은 TagCurrentValue — 매 수신마다 갱신).
+//  - NCWATCH_SNAPSHOT_INTERVAL_MS 환경변수로 조정 가능(예전 동작은 60000).
 export const SNAPSHOT_INTERVAL_MS = parseInt(
-  process.env.NCWATCH_SNAPSHOT_INTERVAL_MS ?? "60000"
+  process.env.NCWATCH_SNAPSHOT_INTERVAL_MS ?? "900000"
 )
 
 // ─── NCWatch statusCode → EquipmentEventType ────────────────────────────────
