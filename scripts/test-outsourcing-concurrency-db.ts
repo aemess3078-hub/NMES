@@ -79,7 +79,7 @@ async function main() {
   })
 
   // C2: 서로 다른 재공 동시 외주출고
-  //  - 한 발주 품목의 수량은 처음 출고한 재공 수량으로 정해진다. 같은 발주 품목에 다른 재공을 더 출고해 합계가 넘으면 막는다(초과출고 차단).
+  //  - (기존 방식: 발주 품목 없이 등록된 외주발주) 한 발주 품목의 수량은 처음 출고한 재공 수량으로 정해진다. D-1 이후 새 발주는 수량을 직접 입력한다(아래 D1-*). 같은 발주 품목에 다른 재공을 더 출고해 합계가 넘으면 막는다(초과출고 차단).
   const c2 = await mkWo(100)
   const rootX = await c2.mkRoot(60)
   const rootY = await c2.mkRoot(40)
@@ -106,6 +106,68 @@ async function main() {
     assert.equal((await prisma.workOrderOperation.findUniqueOrThrow({ where: { id: c2b.ops[1].id } })).status, "IN_PROGRESS")
     assert.equal(await movCount(rootP.id, "OUTSOURCED"), 1)
     assert.equal(await movCount(rootQ.id, "OUTSOURCED"), 1)
+  })
+
+  // ═══ D-1: 발주 등록 시 품목별 발주수량을 직접 입력 — 실제 출고수량과 분리 ═══
+  const mkPoWithItem = async (operationId: string, qty: number) => {
+    const po = (await os.createOutsourcingOrder({ supplierId: supplier.id, outsourcingProcessName: "외주공정", items: [{ workOrderOperationId: operationId, qty }] })) as { id: string }
+    return po
+  }
+  const c3d = await mkWo(200)
+  // 발주 등록 시점에는 재공이 없어도 된다(등록 뒤에 재공 생성)
+  const poD1 = await mkPoWithItem(c3d.ops[1].id, 100)
+  const rootA = await c3d.mkRoot(60)
+  const rootB = await c3d.mkRoot(40)
+  const rootC = await c3d.mkRoot(30)
+  await t("D1-1 발주 등록: 재공 없이도 발주수량 100 품목 생성, 기존 방식 발주(품목 없음)도 계속 허용", async () => {
+    const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: poD1.id } })
+    assert.equal(N(item.qty), 100)
+    assert.equal(item.workOrderOperationId, c3d.ops[1].id)
+    const legacy = await newPo()
+    assert.equal(await prisma.purchaseOrderItem.count({ where: { purchaseOrderId: legacy.id } }), 0)
+  })
+  await t("D1-2 발주수량 100 에 재공 60 + 40 동시 출고: 둘 다 정상 처리, 발주수량은 100 유지", async () => {
+    const r = await settle([() => os.issueWipUnitToOutsourcing({ wipUnitId: rootA.id, outsourcingOrderId: poD1.id }), () => os.issueWipUnitToOutsourcing({ wipUnitId: rootB.id, outsourcingOrderId: poD1.id })])
+    assert.equal(r.ok, 2, `성공 ${r.ok}건(기대 2)`)
+    const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: poD1.id } })
+    assert.equal(N(item.qty), 100)
+    const issued = await prisma.wipMovement.aggregate({ where: { tenantId, movementType: "OUTSOURCED", sourceType: "PurchaseOrderItem", sourceId: item.id }, _sum: { qty: true } })
+    assert.equal(N(issued._sum.qty), 100)
+    assert.equal(await prisma.purchaseOrderItem.count({ where: { purchaseOrderId: poD1.id } }), 1)
+  })
+  await t("D1-3 발주수량 초과 출고 차단(추가 30)", async () => {
+    const r = await settle([() => os.issueWipUnitToOutsourcing({ wipUnitId: rootC.id, outsourcingOrderId: poD1.id })])
+    assert.equal(r.ok, 0)
+    assert.equal((await prisma.wipUnit.findUniqueOrThrow({ where: { id: rootC.id } })).status, "WAITING")
+  })
+  await t("D1-4 부분입고: 60 만 입고하면 발주 부분입고·미입고 40, 같은 재공 재입고(초과입고)는 차단", async () => {
+    await os.receiveWipUnitFromOutsourcing({ wipUnitId: rootA.id })
+    const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: poD1.id } })
+    assert.equal(N(item.receivedQty), 60)
+    assert.equal(await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: poD1.id } }).then((p) => p.status), "PARTIAL_RECEIVED")
+    const again = await settle([() => os.receiveWipUnitFromOutsourcing({ wipUnitId: rootA.id })])
+    assert.equal(again.ok, 0)
+    const data = await os.getOutsourcingData({ scope: "all" })
+    const row = data.orders.find((o) => o.id === poD1.id)!
+    assert.deepEqual([row.totalQty, row.totalIssuedQty, row.unissuedQty, row.totalReceivedQty, row.unreceivedQty], [100, 100, 0, 60, 40])
+  })
+  const c4d = await mkWo(200)
+  const poD2 = await mkPoWithItem(c4d.ops[1].id, 100)
+  const rootP2 = await c4d.mkRoot(60)
+  const rootQ2 = await c4d.mkRoot(50)
+  await t("D1-5 발주수량 100 에 60 + 50(합 110) 동시 출고: 1건만 처리, 출고 합계 ≤ 100", async () => {
+    const r = await settle([() => os.issueWipUnitToOutsourcing({ wipUnitId: rootP2.id, outsourcingOrderId: poD2.id }), () => os.issueWipUnitToOutsourcing({ wipUnitId: rootQ2.id, outsourcingOrderId: poD2.id })])
+    assert.equal(r.ok, 1, `성공 ${r.ok}건(기대 1)`)
+    const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: poD2.id } })
+    const issued = await prisma.wipMovement.aggregate({ where: { tenantId, movementType: "OUTSOURCED", sourceType: "PurchaseOrderItem", sourceId: item.id }, _sum: { qty: true } })
+    assert.ok(N(issued._sum.qty) <= 100)
+  })
+  await t("D1-6 발주 등록 검증: 수량 0·중복 공정·완료된 공정·없는 공정 차단", async () => {
+    const bad = async (items: Array<{ workOrderOperationId: string; qty: number }>) => settle([() => os.createOutsourcingOrder({ supplierId: supplier.id, outsourcingProcessName: "x", items })])
+    assert.equal((await bad([{ workOrderOperationId: c3d.ops[1].id, qty: 0 }])).ok, 0)
+    assert.equal((await bad([{ workOrderOperationId: c3d.ops[1].id, qty: 1 }, { workOrderOperationId: c3d.ops[1].id, qty: 1 }])).ok, 0)
+    assert.equal((await bad([{ workOrderOperationId: c3d.ops[0].id, qty: 1 }])).ok, 0)
+    assert.equal((await bad([{ workOrderOperationId: "no-such-op", qty: 1 }])).ok, 0)
   })
 
   // C3: 동일 재공 동시 외주입고

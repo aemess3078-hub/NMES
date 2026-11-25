@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition, useMemo } from "react"
+import { useEffect, useState, useTransition, useMemo } from "react"
 import { useRouter, usePathname } from "next/navigation"
 import {
   Truck,
@@ -43,9 +43,11 @@ import type {
   OutsourcingWipUnitRow,
   OutsourcingAvailableWipUnitRow,
   OutsourcingWipReceivingRow,
+  OutsourcingOperationOption,
 } from "@/lib/actions/outsourcing.actions"
 import {
   createOutsourcingOrder,
+  getOutsourcingOperationOptions,
   issueWipUnitToOutsourcing,
   receiveWipUnitFromOutsourcing,
   inspectOutsourcedWipUnit,
@@ -112,10 +114,23 @@ function CreateOrderDialog({
   const [processName, setProcessName] = useState("")
   const [expectedDate, setExpectedDate] = useState("")
   const [note, setNote] = useState("")
+  // D-1: 발주 품목(공정·수량). 비워 두면 기존 방식(첫 출고 재공 수량으로 품목 생성)으로 등록된다.
+  const [options, setOptions] = useState<OutsourcingOperationOption[]>([])
+  const [lines, setLines] = useState<Array<{ operationId: string; qty: string }>>([])
   const [isPending, startTransition] = useTransition()
   const router = useRouter()
 
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    getOutsourcingOperationOptions()
+      .then((rows) => { if (!cancelled) setOptions(rows) })
+      .catch(() => { if (!cancelled) setOptions([]) })
+    return () => { cancelled = true }
+  }, [open])
+
   function resetForm() {
+    setLines([])
     setSupplierId("")
     setProcessName("")
     setExpectedDate("")
@@ -138,6 +153,12 @@ function CreateOrderDialog({
       return
     }
 
+    const items = lines.map((l) => ({ workOrderOperationId: l.operationId, qty: Number(l.qty) }))
+    if (items.some((i) => !i.workOrderOperationId || !Number.isFinite(i.qty) || i.qty <= 0)) {
+      alert("발주 품목의 공정과 수량(0보다 큰 값)을 확인해주세요.")
+      return
+    }
+
     startTransition(async () => {
       try {
         await createOutsourcingOrder({
@@ -145,6 +166,7 @@ function CreateOrderDialog({
           outsourcingProcessName: trimmed,
           expectedDate: expectedDate || undefined,
           note: note.trim() || undefined,
+          items: items.length > 0 ? items : undefined,
         })
         router.refresh()
         handleClose()
@@ -156,7 +178,7 @@ function CreateOrderDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose() }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-[18px]">외주발주 등록</DialogTitle>
         </DialogHeader>
@@ -199,6 +221,47 @@ function CreateOrderDialog({
                 ))}
               </datalist>
             )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label className="text-[13px]">발주 품목 (공정·발주수량)</Label>
+              <Button type="button" variant="outline" size="sm" className="h-8 text-[13px]" onClick={() => setLines((prev) => [...prev, { operationId: "", qty: "" }])}>
+                품목 추가
+              </Button>
+            </div>
+            <p className="text-[13px] text-muted-foreground">
+              발주수량은 실제 출고수량과 별개입니다. 등록 시점에 재공이 없어도 되며, 출고할 때 재공 수량을 확인하고 발주수량을 넘는 출고는 막습니다.
+            </p>
+            {lines.map((line, idx) => {
+              const option = options.find((o) => o.workOrderOperationId === line.operationId)
+              return (
+                <div key={idx} className="grid grid-cols-[1fr_110px_36px] items-center gap-2">
+                  <Select value={line.operationId} onValueChange={(v) => setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, operationId: v } : l)))}>
+                    <SelectTrigger className="text-[14px] h-9">
+                      <SelectValue placeholder="작업지시·공정 선택" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {options.map((o) => (
+                        <SelectItem key={o.workOrderOperationId} value={o.workOrderOperationId} className="text-[14px]">
+                          {o.workOrderNo} · {o.operationSeq}. {o.operationName} · {o.itemName} (계획 {formatQuantity(o.plannedQty)}, 기발주 {formatQuantity(o.orderedQty)})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    inputMode="decimal"
+                    value={line.qty}
+                    onChange={(e) => setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, qty: e.target.value } : l)))}
+                    placeholder={option ? formatQuantity(option.plannedQty) : "수량"}
+                    className="text-[14px] h-9 text-right"
+                  />
+                  <Button type="button" variant="ghost" size="sm" className="h-9 px-2" aria-label="품목 삭제" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}>
+                    ✕
+                  </Button>
+                </div>
+              )
+            })}
           </div>
 
           <div className="space-y-1.5">
@@ -906,11 +969,17 @@ export function OutsourcingClient({ data }: Props) {
       },
       {
         accessorKey: "totalQty",
-        header: "수량",
+        header: "수량(발주/출고/입고)",
         cell: ({ row }) => (
-          <span className="text-[14px] font-medium">
-            {formatQuantity(row.original.totalQty)}
-          </span>
+          <div className="text-[14px] leading-5">
+            <span className="font-medium">발주 {formatQuantity(row.original.totalQty)}</span>
+            <p className="text-[13px] text-muted-foreground">
+              출고 {formatQuantity(row.original.totalIssuedQty)} · 미출고 {formatQuantity(row.original.unissuedQty)}
+            </p>
+            <p className="text-[13px] text-muted-foreground">
+              입고 {formatQuantity(row.original.totalReceivedQty)} · 미입고 {formatQuantity(row.original.unreceivedQty)}
+            </p>
+          </div>
         ),
       },
       {

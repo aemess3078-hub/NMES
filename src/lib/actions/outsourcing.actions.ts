@@ -39,8 +39,15 @@ export type OutsourcingOrderRow = {
   itemCount: number
   itemSummary: string
   firstItemCode: string | null
+  /** 발주수량 합계 */
   totalQty: number
+  /** 실제 외주출고 수량 합계(재공 출고 이력 기준) */
+  totalIssuedQty: number
+  /** 발주수량 중 아직 출고하지 않은 수량 */
+  unissuedQty: number
   totalReceivedQty: number
+  /** 출고했지만 아직 입고하지 않은 수량 */
+  unreceivedQty: number
   workOrderNo: string | null
   operationName: string | null
   operationSeq: number | null
@@ -126,11 +133,66 @@ export type OutsourcingData = {
 
 // ─── 타입 ────────────────────────────────────────────────────────────────────
 
+export type CreateOutsourcingOrderItemInput = {
+  /** 외주를 보낼 작업지시 공정 */
+  workOrderOperationId: string
+  /** 발주수량(실제 출고수량과 별개로 직접 입력). 등록 시점에 재공이 있어야 하는 것은 아니다 */
+  qty: number
+}
+
 export type CreateOutsourcingOrderInput = {
   supplierId: string
   outsourcingProcessName: string
   expectedDate?: string  // YYYY-MM-DD
   note?: string
+  /** 발주 품목별 수량(D-1). 생략하면 기존 방식(첫 출고 재공 수량으로 품목 생성)으로 동작한다 */
+  items?: CreateOutsourcingOrderItemInput[]
+}
+
+export type OutsourcingOperationOption = {
+  workOrderOperationId: string
+  workOrderNo: string
+  manufacturingNo: string | null
+  operationSeq: number
+  operationName: string
+  itemCode: string
+  itemName: string
+  plannedQty: number
+  /** 이 공정에 이미 발주된(취소 제외) 수량 */
+  orderedQty: number
+}
+
+/** 외주발주 등록 화면의 공정 선택 목록: 진행 가능한 작업지시의 미완료 공정 */
+export async function getOutsourcingOperationOptions(): Promise<OutsourcingOperationOption[]> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
+  const tenantId = await getTenantId()
+  const operations = await prisma.workOrderOperation.findMany({
+    where: { workOrder: { tenantId, status: { in: ["RELEASED", "IN_PROGRESS"] } }, status: { in: ["PENDING", "IN_PROGRESS"] } },
+    select: {
+      id: true, seq: true, plannedQty: true,
+      routingOperation: { select: { name: true } },
+      workOrder: { select: { orderNo: true, manufacturingNo: true, item: { select: { code: true, name: true } } } },
+    },
+    orderBy: [{ workOrder: { orderNo: "asc" } }, { seq: "asc" }],
+    take: 500,
+  })
+  const ordered = await prisma.purchaseOrderItem.groupBy({
+    by: ["workOrderOperationId"],
+    where: { workOrderOperationId: { in: operations.map((o) => o.id) }, purchaseOrder: { tenantId, status: { not: "CANCELLED" } } },
+    _sum: { qty: true },
+  })
+  const orderedByOp = new Map(ordered.map((r) => [r.workOrderOperationId, Number(r._sum.qty ?? 0)]))
+  return operations.map((o) => ({
+    workOrderOperationId: o.id,
+    workOrderNo: o.workOrder.orderNo,
+    manufacturingNo: o.workOrder.manufacturingNo,
+    operationSeq: o.seq,
+    operationName: o.routingOperation.name,
+    itemCode: o.workOrder.item.code,
+    itemName: o.workOrder.item.name,
+    plannedQty: Number(o.plannedQty),
+    orderedQty: orderedByOp.get(o.id) ?? 0,
+  }))
 }
 
 export type IssueWipUnitToOutsourcingInput = {
@@ -221,6 +283,29 @@ export async function createOutsourcingOrder(data: CreateOutsourcingOrderInput) 
     throw new Error("선택한 외주처를 찾을 수 없습니다.")
   }
 
+  // D-1: 발주 품목(공정·수량) 검증. 재공 존재 여부는 실제 출고 시점에 검증한다.
+  const itemInputs = data.items ?? []
+  const operationIds = itemInputs.map((i) => i.workOrderOperationId)
+  if (new Set(operationIds).size !== operationIds.length) throw new Error("같은 공정을 한 외주발주에 중복으로 넣을 수 없습니다.")
+  for (const input of itemInputs) {
+    if (!Number.isFinite(input.qty) || input.qty <= 0) throw new Error("외주발주수량은 0보다 커야 합니다.")
+  }
+  const linkedOperations = itemInputs.length === 0 ? [] : await prisma.workOrderOperation.findMany({
+    where: { id: { in: operationIds } },
+    select: { id: true, status: true, workOrder: { select: { tenantId: true, siteId: true, itemId: true, status: true } } },
+  })
+  if (linkedOperations.length !== operationIds.length || linkedOperations.some((o) => o.workOrder.tenantId !== tenantId)) {
+    throw new Error("선택한 작업지시 공정을 찾을 수 없습니다.")
+  }
+  if (linkedOperations.some((o) => !["RELEASED", "IN_PROGRESS"].includes(o.workOrder.status) || !["PENDING", "IN_PROGRESS"].includes(o.status))) {
+    throw new Error("진행 가능한 작업지시의 미완료 공정만 외주발주할 수 있습니다.")
+  }
+  if (new Set(linkedOperations.map((o) => o.workOrder.siteId)).size > 1) throw new Error("서로 다른 사업장의 공정은 한 외주발주에 넣을 수 없습니다.")
+  if (new Set(linkedOperations.map((o) => o.workOrder.itemId)).size !== linkedOperations.length) {
+    throw new Error("같은 품목의 다른 공정을 한 외주발주에 함께 넣을 수 없습니다. 공정별로 외주발주를 나누어 주세요.")
+  }
+  const linkedById = new Map(linkedOperations.map((o) => [o.id, o]))
+
   const now = new Date()
   const note = `[OUTSOURCING] ${data.outsourcingProcessName}${data.note ? `\n${data.note}` : ""}`
 
@@ -233,7 +318,7 @@ export async function createOutsourcingOrder(data: CreateOutsourcingOrderInput) 
           tenantId,
           orderNo,
           supplierId: data.supplierId,
-          siteId: (await tx.site.findFirst({ where: { tenantId } }))?.id || "",
+          siteId: (itemInputs.length > 0 ? linkedById.get(operationIds[0])!.workOrder.siteId : (await tx.site.findFirst({ where: { tenantId } }))?.id) || "",
           status: "ORDERED",
           orderDate: now,
           expectedDate: data.expectedDate
@@ -242,6 +327,20 @@ export async function createOutsourcingOrder(data: CreateOutsourcingOrderInput) 
           note,
         },
       })
+      for (const input of itemInputs) {
+        const operation = linkedById.get(input.workOrderOperationId)!
+        await tx.purchaseOrderItem.create({
+          data: {
+            purchaseOrderId: created.id,
+            itemId: operation.workOrder.itemId,
+            workOrderOperationId: input.workOrderOperationId,
+            qty: input.qty,
+            unitPrice: 0,
+            stockAtOrder: 0,
+            note: "외주발주 품목(발주수량 직접 입력)",
+          },
+        })
+      }
       await recordAuditLog(tx, {
         tenantId,
         actor,
@@ -249,6 +348,7 @@ export async function createOutsourcingOrder(data: CreateOutsourcingOrderInput) 
         entityId: created.id,
         action: "CREATE",
         afterData: {
+          items: itemInputs.map((i) => ({ workOrderOperationId: i.workOrderOperationId, qty: i.qty })),
           orderNo,
           supplierId: data.supplierId,
           outsourcingProcessName: data.outsourcingProcessName,
@@ -464,6 +564,14 @@ export async function receiveWipUnitFromOutsourcing(data: ReceiveWipUnitFromOuts
       include: { purchaseOrder: { include: { supplier: true } } },
     })
     if (!lockedItem) throw new Error("외주발주 item을 찾을 수 없습니다.")
+    const issuedAgg = await tx.wipMovement.aggregate({
+      where: { tenantId, movementType: "OUTSOURCED", sourceType: "PurchaseOrderItem", sourceId: lockedItem.id },
+      _sum: { qty: true },
+    })
+    const issuedUnreceived = Number(issuedAgg._sum.qty ?? 0) - Number(lockedItem.receivedQty)
+    if (Number(wipUnit.qty) - issuedUnreceived > 0.000001) {
+      throw new Error(`외주입고수량은 실제 외주출고수량을 초과할 수 없습니다. 입고 가능 수량: ${Math.max(0, issuedUnreceived).toLocaleString("ko-KR")}`)
+    }
     const remainingQty = Number(lockedItem.qty) - Number(lockedItem.receivedQty)
     if (Number(wipUnit.qty) - remainingQty > 0.000001) {
       throw new Error(`외주입고수량은 외주발주 잔량을 초과할 수 없습니다. 잔여수량: ${Math.max(0, remainingQty).toLocaleString("ko-KR")}`)
@@ -927,7 +1035,14 @@ export async function getOutsourcingData(
     orderBy: { orderDate: "desc" },
   })
 
+  const issuedRows = await prisma.wipMovement.groupBy({
+    by: ["sourceId"],
+    where: { tenantId, movementType: "OUTSOURCED", sourceType: "PurchaseOrderItem", sourceId: { in: orders.flatMap((o) => o.items.map((i) => i.id)) } },
+    _sum: { qty: true },
+  })
+  const issuedByItem = new Map(issuedRows.map((r) => [r.sourceId, Number(r._sum.qty ?? 0)]))
   const orderRows: OutsourcingOrderRow[] = orders.map((o) => {
+    const totalIssuedQty = o.items.reduce((s, i) => s + (issuedByItem.get(i.id) ?? 0), 0)
     const totalQty = o.items.reduce((s, i) => s + Number(i.qty), 0)
     const totalReceivedQty = o.items.reduce((s, i) => s + Number(i.receivedQty), 0)
     const calculatedAmount = o.items.reduce(
@@ -959,7 +1074,10 @@ export async function getOutsourcingData(
       itemSummary,
       firstItemCode: firstItem?.code ?? null,
       totalQty: Math.round(totalQty * 100) / 100,
+      totalIssuedQty: Math.round(totalIssuedQty * 100) / 100,
+      unissuedQty: Math.round(Math.max(0, totalQty - totalIssuedQty) * 100) / 100,
       totalReceivedQty: Math.round(totalReceivedQty * 100) / 100,
+      unreceivedQty: Math.round(Math.max(0, totalIssuedQty - totalReceivedQty) * 100) / 100,
       workOrderNo: firstLinkedOperation?.workOrder.orderNo ?? null,
       operationName: firstLinkedOperation?.routingOperation.name ?? null,
       operationSeq: firstLinkedOperation?.seq ?? null,
