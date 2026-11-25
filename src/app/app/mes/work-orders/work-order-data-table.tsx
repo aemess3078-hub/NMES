@@ -29,6 +29,8 @@ interface WorkOrderDataTableProps {
   equipments: { id: string; code: string; name: string; equipmentType: string; workCenterId: string }[]
   productionPlanItems: ProductionPlanItemForWorkOrder[]
   tenantId: string
+  /** P-8: 작업지시 ID → 실제 입고 가능 잔량 */
+  receivableQty?: Record<string, number>
   initialProductionPlanId?: string
   defaultProductionPlanItemId?: string
 }
@@ -203,6 +205,7 @@ function WorkOrderExpandedRow({ workOrder }: { workOrder: WorkOrderWithDetails }
 }
 
 export function WorkOrderDataTable({
+  receivableQty,
   data,
   sites,
   items,
@@ -293,6 +296,7 @@ export function WorkOrderDataTable({
     onDelete: handleDelete,
     onRelease: handleRelease,
     canMutate,
+    receivableQty,
   })
 
   const baseFilters = [

@@ -46,6 +46,8 @@ type GetColumnsProps = {
   onDelete: (workOrder: WorkOrderWithDetails) => void
   onRelease: (workOrder: WorkOrderWithDetails) => void
   canMutate: boolean
+  /** P-8: 작업지시 ID → 실제 입고 가능 잔량(0 초과만 포함). 없으면 입고 버튼을 숨긴다. */
+  receivableQty?: Record<string, number>
 }
 
 function displayProcessName(processName: string): string {
@@ -120,7 +122,7 @@ function getMaterialIssueStatus(workOrder: WorkOrderWithDetails): {
   }
 }
 
-export function getColumns({ onEdit, onDelete, onRelease, canMutate }: GetColumnsProps): ColumnDef<WorkOrderWithDetails>[] {
+export function getColumns({ onEdit, onDelete, onRelease, canMutate, receivableQty }: GetColumnsProps): ColumnDef<WorkOrderWithDetails>[] {
   return [
     {
       id: "expand",
@@ -402,8 +404,8 @@ export function getColumns({ onEdit, onDelete, onRelease, canMutate }: GetColumn
                 </Link>
               </Button>
             )}
-            {status !== "CANCELLED" && (
-              <Button asChild variant="outline" size="sm" className="h-8 whitespace-nowrap px-2 text-[13px]">
+            {status !== "CANCELLED" && (receivableQty ? (receivableQty[workOrder.id] ?? 0) > 0 : true) && (
+              <Button asChild variant="outline" size="sm" className="h-8 whitespace-nowrap px-2 text-[13px]" title={receivableQty ? `입고 가능 ${receivableQty[workOrder.id]}` : undefined}>
                 <Link href={`/app/mes/finished-goods-receipt?workOrderId=${encodeURIComponent(workOrder.id)}`}>
                   입고
                 </Link>

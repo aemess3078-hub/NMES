@@ -258,7 +258,11 @@ export async function saveStockCountQuantities(countId: string, entries: SaveSto
   }
 }
 
-export type ConfirmStockCountInput = { countId: string; requestId: string; reasons?: Record<string, string> }
+/**
+ * P-4: 실제수량을 입력하지 않은(미실사) 줄이 하나라도 있으면 확정할 수 없다. 0 을 입력한 줄(실제로 없음)과 입력하지 않은 줄(미실사)은 다르다.
+ * 미실사 줄을 일부러 빼고 확정하려면 excludeUncountedReason(사유)을 명시해야 하며, 사유는 감사로그와 해당 줄에 남는다.
+ */
+export type ConfirmStockCountInput = { countId: string; requestId: string; reasons?: Record<string, string>; excludeUncountedReason?: string }
 export type ConfirmStockCountResult = { adjustedCount: number; unchangedCount: number; uncountedCount: number; duplicate?: boolean }
 
 export async function confirmStockCount(input: ConfirmStockCountInput): Promise<ActionResult<ConfirmStockCountResult>> {
@@ -287,6 +291,13 @@ export async function confirmStockCount(input: ConfirmStockCountInput): Promise<
 
             const counted = count.lines.filter((l) => l.countedQty !== null)
             if (counted.length === 0) throw new UserError("입력된 실제수량이 없습니다. 실제수량을 입력한 뒤 확정해 주세요.", "COUNT_NOTHING")
+
+            const uncountedLines = count.lines.filter((l) => l.countedQty === null)
+            const excludeReason = (input.excludeUncountedReason ?? "").trim()
+            if (uncountedLines.length > 0 && !excludeReason) {
+              const names = uncountedLines.slice(0, 5).map((l) => `${l.itemCode}${l.lotNo ? `(${l.lotNo})` : ""}`).join(", ")
+              throw new UserError(`실제수량을 입력하지 않은 항목이 ${uncountedLines.length}건 있어 확정할 수 없습니다. (${names}${uncountedLines.length > 5 ? " 외" : ""}) 모두 입력하거나(없으면 0 입력), 미실사 제외 사유를 입력해 확정해 주세요.`, "COUNT_UNCOUNTED")
+            }
 
             // 잔고를 id 순으로 잠근 뒤(다른 입출고·이동과 같은 규칙) 변동 여부를 다시 확인한다
             const balances = await tx.inventoryBalance.findMany({
@@ -352,11 +363,14 @@ export async function confirmStockCount(input: ConfirmStockCountInput): Promise<
               })
               adjustedCount += 1
             }
+            if (excludeReason && uncountedLines.length > 0) {
+              await tx.stockCountLine.updateMany({ where: { id: { in: uncountedLines.map((l) => l.id) } }, data: { reason: `[미실사 제외] ${excludeReason}` } })
+            }
             await tx.stockCount.update({ where: { id: count.id }, data: { status: "CONFIRMED", confirmedAt: now, confirmedById: actor.profileId, confirmedByName: actor.name, confirmRequestId: requestId } })
             await recordAuditLog(tx, {
               tenantId, actor, entityType: "StockCount", entityId: count.id, action: "UPDATE", menuName: "재고실사",
               beforeData: { status: "IN_PROGRESS" },
-              afterData: { status: "CONFIRMED", countNo: count.countNo, adjustedCount, unchangedCount, uncountedCount: count.lines.length - counted.length, requestId },
+              afterData: { status: "CONFIRMED", countNo: count.countNo, adjustedCount, unchangedCount, uncountedCount: count.lines.length - counted.length, ...(excludeReason && uncountedLines.length > 0 ? { uncountedExcludedReason: excludeReason } : {}), requestId },
             })
             return { adjustedCount, unchangedCount, uncountedCount: count.lines.length - counted.length }
           })

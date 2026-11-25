@@ -9,6 +9,7 @@ import {
   getConfirmedProductionPlanItemsForWorkOrder,
 } from "@/lib/actions/work-order.actions"
 import { WorkOrderDataTable } from "./work-order-data-table"
+import { getReceivableQtyByWorkOrder } from "@/lib/actions/finished-goods.actions"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 
 interface WorkOrdersPageProps {
@@ -30,12 +31,13 @@ export default async function WorkOrdersPage({ searchParams }: WorkOrdersPagePro
     )
   }
 
-  const [workOrders, sites, items, equipments, productionPlanItems] = await Promise.all([
+  const [workOrders, sites, items, equipments, productionPlanItems, receivableQty] = await Promise.all([
     getWorkOrders(),
     getSites(),
     getItemsForWorkOrder(),
     getEquipments(),
     getConfirmedProductionPlanItemsForWorkOrder(tenantId),
+    getReceivableQtyByWorkOrder(tenantId),
   ])
 
   const defaultProductionPlanItemId =
@@ -61,6 +63,7 @@ export default async function WorkOrdersPage({ searchParams }: WorkOrdersPagePro
         equipments={equipments}
         productionPlanItems={productionPlanItems}
         tenantId={tenantId}
+        receivableQty={receivableQty}
         initialProductionPlanId={params.productionPlanId}
         defaultProductionPlanItemId={defaultProductionPlanItemId}
       />

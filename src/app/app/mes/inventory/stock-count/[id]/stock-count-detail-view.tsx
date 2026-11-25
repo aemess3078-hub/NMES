@@ -25,6 +25,9 @@ export function StockCountDetailView({ detail }: { detail: StockCountDetail }) {
   // 같은 화면에서의 재전송(더블클릭)은 같은 요청 ID 로 보내 서버가 한 번만 처리하게 한다
   const [confirmRequestId] = useState(() => `cnt-confirm-${detail.id}-${Math.random().toString(36).slice(2, 10)}`)
   const [isPending, startTransition] = useTransition()
+  // P-4: 미입력(미실사) 줄이 있으면 확정할 수 없다. 일부러 빼려면 사유를 입력한다. (0 을 입력한 줄은 '실제로 없음'이라 미입력이 아니다)
+  const [excludeReason, setExcludeReason] = useState("")
+  const uncountedSaved = detail.lines.filter((l) => l.countedQty === null).length
 
   const dirtyEntries = useMemo(
     () =>
@@ -62,7 +65,7 @@ export function StockCountDetailView({ detail }: { detail: StockCountDetail }) {
       return
     }
     startTransition(async () => {
-      const result = await confirmStockCount({ countId: detail.id, requestId: confirmRequestId })
+      const result = await confirmStockCount({ countId: detail.id, requestId: confirmRequestId, excludeUncountedReason: uncountedSaved > 0 ? excludeReason.trim() || undefined : undefined })
       if (!result.success) return setMessage({ kind: "error", text: result.error })
       setMessage({ kind: "ok", text: `실사를 확정했습니다. 조정 ${result.data.adjustedCount}건, 차이 없음 ${result.data.unchangedCount}건, 미입력 ${result.data.uncountedCount}건` })
       router.refresh()
@@ -106,6 +109,12 @@ export function StockCountDetailView({ detail }: { detail: StockCountDetail }) {
           </div>
         )}
       </div>
+      {editable && uncountedSaved > 0 && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+          <p>실제수량을 입력하지 않은 항목이 {uncountedSaved}건 있어 확정할 수 없습니다. 모두 입력하거나(없으면 0 입력), 아래에 미실사 제외 사유를 입력하면 그 항목은 조정하지 않고 확정합니다.</p>
+          <Input className="mt-2 h-9 max-w-md bg-white text-[14px]" placeholder="미실사 제외 사유 (선택)" value={excludeReason} onChange={(e) => setExcludeReason(e.target.value)} aria-label="미실사 제외 사유" />
+        </div>
+      )}
       {message && (
         <p className={`rounded-md border px-3 py-2 text-[13px] ${message.kind === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-700"}`}>{message.text}</p>
       )}

@@ -140,9 +140,8 @@ function calculateReceiptQuantity(source: ReceiptQuantitySource) {
 
 // ─── COMPLETED WorkOrder 목록 조회 ──────────────────────────────────────────
 
-export async function getWorkOrdersForReceipt(
-  tenantId: string
-): Promise<WorkOrderForReceipt[]> {
+// 입고 대상 작업지시 + 입고 가능 수량 계산(조회 전용). 입고 화면과 작업지시 목록의 '입고' 버튼이 같은 계산을 쓴다.
+async function loadReceivableWorkOrders(tenantId: string) {
   const workOrders = await prisma.workOrder.findMany({
     // 재작업 복귀로 후속공정이 재개된 작업지시는 IN_PROGRESS 로 돌아가지만, 이미 최종공정을 끝낸 양품은 계속 입고할 수 있다.
     where: { tenantId, status: { in: ["COMPLETED", "IN_PROGRESS"] } },
@@ -196,10 +195,26 @@ export async function getWorkOrdersForReceipt(
     orderBy: { updatedAt: "desc" },
   })
 
-  const receivable = workOrders
+  return workOrders
     .map((wo) => ({ wo, receiptQuantity: calculateReceiptQuantity(wo) }))
     // 진행 중 작업지시는 최종공정을 완료한 양품(완료 root)이 있을 때만 입고 대상으로 본다.
     .filter(({ wo, receiptQuantity }) => wo.status === "COMPLETED" || (receiptQuantity.isWipTracked && receiptQuantity.receiptBasisQty > 0))
+}
+
+/** P-8: 작업지시별 실제 입고 가능 잔량(pendingQty). 0 이하인 작업지시는 포함하지 않는다. */
+export async function getReceivableQtyByWorkOrder(tenantId: string): Promise<Record<string, number>> {
+  const receivable = await loadReceivableWorkOrders(tenantId)
+  const out: Record<string, number> = {}
+  for (const { wo, receiptQuantity } of receivable) {
+    if (receiptQuantity.pendingQty > 0) out[wo.id] = receiptQuantity.pendingQty
+  }
+  return out
+}
+
+export async function getWorkOrdersForReceipt(
+  tenantId: string
+): Promise<WorkOrderForReceipt[]> {
+  const receivable = await loadReceivableWorkOrders(tenantId)
 
   return Promise.all(receivable.map(async ({ wo, receiptQuantity }) => {
     const latestRootWipUnit = receiptQuantity.rootWipUnits[0] ?? null

@@ -17,6 +17,11 @@ async function t(name: string, fn: () => Promise<void>) {
 const N = (v: unknown) => Number(v)
 const rid = () => `cnt-${Math.random().toString(36).slice(2, 10)}-${Date.now()}`
 
+// 이 아래 시나리오는 일부 줄만 입력하는 것이 목적이다 — P-4 정책상 미실사 줄이 있으면 제외 사유를 명시해야 확정된다.
+function confirmPartial(input: Parameters<typeof sc.confirmStockCount>[0]) {
+  return sc.confirmStockCount({ ...input, excludeUncountedReason: "테스트: 미실사 제외" })
+}
+
 async function main() {
   const H = await seedHarness("sc")
   loginAs(H.users.ADMIN)
@@ -142,7 +147,7 @@ async function main() {
     const line = lineOf(d, "RM-1", "LOT-C")
     await sc.saveStockCountQuantities(id, [{ lineId: line.id, countedQty: 35, reason: "분실" }])
     const before = await adjTxCount()
-    const results = await Promise.all([1, 2, 3, 4].map(() => sc.confirmStockCount({ countId: id, requestId: rid() })))
+    const results = await Promise.all([1, 2, 3, 4].map(() => confirmPartial({ countId: id, requestId: rid() })))
     assert.equal(results.filter((r) => r.success).length, 1)
     assert.equal(await adjTxCount(), before + 1)
     assert.equal(await onHand(c.id), 35)
@@ -158,7 +163,7 @@ async function main() {
     // 입력 뒤에 출고(재고 변동)가 발생
     await prisma.inventoryBalance.update({ where: { id: balB.id }, data: { qtyOnHand: 48, qtyAvailable: 48 } })
     await prisma.inventoryTransaction.create({ data: { tenantId, itemId: lotItem.id, lotId: lotB.id, fromLocationId: wh.id, txNo: `ISS-T-${Date.now()}`, txType: "ISSUE", qty: 2, txAt: new Date(Date.now() + 1000) } })
-    const blocked = await sc.confirmStockCount({ countId: id, requestId: rid() })
+    const blocked = await confirmPartial({ countId: id, requestId: rid() })
     assert.equal(blocked.success, false)
     assert.match(blocked.success ? "" : blocked.error, /변동|다시 확인/)
     assert.equal(await onHand(balB.id), 48)
@@ -169,7 +174,7 @@ async function main() {
     await sc.saveStockCountQuantities(id, [{ lineId: line.id, countedQty: 45, reason: "재실사 후 차이" }])
     // 다시 입력 이후 새 거래가 없으므로 확정 가능. 새 거래 시각이 미래라 기준 시각을 지나 확정되도록 대기하지 않고 검증용 거래의 시각을 과거로 정리
     await prisma.inventoryTransaction.updateMany({ where: { tenantId, txNo: { startsWith: "ISS-T-" } }, data: { txAt: new Date(Date.now() - 60_000) } })
-    const ok = await sc.confirmStockCount({ countId: id, requestId: rid() })
+    const ok = await confirmPartial({ countId: id, requestId: rid() })
     assert.equal(ok.success, true, ok.success ? "" : ok.error)
     assert.equal(await onHand(balB.id), 45)
   })
@@ -184,20 +189,20 @@ async function main() {
     await sc.saveStockCountQuantities(id, [{ lineId: a.id, countedQty: 120, reason: "있음" }, { lineId: p.id, countedQty: 20 }])
     const before = await adjTxCount()
     const onHandA = await onHand(balA.id)
-    const r = await sc.confirmStockCount({ countId: id, requestId: rid() })
+    const r = await confirmPartial({ countId: id, requestId: rid() })
     assert.equal(r.success, false)
     assert.equal(await adjTxCount(), before)
     assert.equal(await onHand(balA.id), onHandA)
     assert.equal((await detail(id)).status, "IN_PROGRESS")
     // 보류수량(10)보다 작은 실사수량은 차단
     await sc.saveStockCountQuantities(id, [{ lineId: p.id, countedQty: 5, reason: "너무 적음" }])
-    const hold = await sc.confirmStockCount({ countId: id, requestId: rid() })
+    const hold = await confirmPartial({ countId: id, requestId: rid() })
     assert.equal(hold.success, false)
     assert.match(hold.success ? "" : hold.error, /보류/)
     // 취소: 사유 필요, 취소 후 확정 불가, 같은 창고 새 실사 가능
     assert.equal((await sc.cancelStockCount(id, "")).success, false)
     assert.equal((await sc.cancelStockCount(id, "재실사 필요")).success, true)
-    assert.equal((await sc.confirmStockCount({ countId: id, requestId: rid() })).success, false)
+    assert.equal((await confirmPartial({ countId: id, requestId: rid() })).success, false)
     const next = await sc.createStockCount({ warehouseId: wh.id })
     assert.equal(next.success, true)
     if (next.success) await sc.cancelStockCount(next.data.id, "정리")
@@ -214,7 +219,7 @@ async function main() {
     const d = await detail(created.data.id)
     const line = d.lines.find((l) => l.lotNo === "LOT-P2")!
     await sc.saveStockCountQuantities(created.data.id, [{ lineId: line.id, countedQty: 33, reason: "실사 조정" }])
-    const r = await sc.confirmStockCount({ countId: created.data.id, requestId: rid() })
+    const r = await confirmPartial({ countId: created.data.id, requestId: rid() })
     assert.equal(r.success, true, r.success ? "" : r.error)
     const bx = await prisma.inventoryBalance.findUniqueOrThrow({ where: { id: x.id } })
     const by = await prisma.inventoryBalance.findUniqueOrThrow({ where: { id: y.id } })
@@ -236,7 +241,7 @@ async function main() {
     loginAs(H.users.ADMIN)
     const [moved, confirmed] = await Promise.all([
       st.transferInventoryStock({ balanceId: src.id, toWarehouseId: wh2.id, qty: 5, reason: "경합 이동", requestId: rid() }),
-      sc.confirmStockCount({ countId: created.data.id, requestId: rid() }),
+      confirmPartial({ countId: created.data.id, requestId: rid() }),
     ])
     const sum = N((await prisma.inventoryBalance.aggregate({ where: { tenantId, lotId: lotX.id }, _sum: { qtyOnHand: true } }))._sum.qtyOnHand)
     const left = await onHand(src.id)
@@ -250,6 +255,55 @@ async function main() {
       assert.equal(moved.success, true)
       assert.equal(await prisma.inventoryTransaction.count({ where: { tenantId, refType: "STOCK_ADJUSTMENT", refId: src.id } }), 0)
     }
+  })
+
+  await t("C12 P-4: 미실사 줄이 있으면 확정 거부(0 입력과 미입력은 다르다), 모두 입력하면 확정, 제외 사유를 주면 감사로그·줄에 남기고 확정", async () => {
+    // 이전 시나리오가 남긴 진행 중 실사를 정리하고 새로 시작한다
+    await prisma.stockCount.updateMany({ where: { tenantId, warehouseId: wh.id, status: "IN_PROGRESS" }, data: { status: "CANCELLED" } })
+    const created = await sc.createStockCount({ warehouseId: wh.id })
+    assert.ok(created.success)
+    if (!created.success) return
+    const id = created.data.id
+    const d = await detail(id)
+    const a = lineOf(d, "RM-1", "LOT-A")
+    const b = lineOf(d, "RM-1", "LOT-B")
+    const p = lineOf(d, "FG-1", null)
+    const before = await adjTxCount()
+    // A 만 입력(B·P 미실사)
+    await sc.saveStockCountQuantities(id, [{ lineId: a.id, countedQty: await onHand(balA.id), reason: "차이 없음" }])
+    const blocked = await sc.confirmStockCount({ countId: id, requestId: rid() })
+    assert.equal(blocked.success, false)
+    assert.match(blocked.success ? "" : blocked.error, /입력하지 않은 항목이 [0-9]+건/)
+    assert.equal(await adjTxCount(), before)
+    assert.equal((await detail(id)).status, "IN_PROGRESS")
+    // 0 을 입력한 줄은 '실제로 없음'이라 미실사가 아니다 → B 는 0 입력, P 는 현재고와 같게 입력
+    const rest = d.lines.filter((l) => l.id !== a.id && l.id !== b.id)
+    await sc.saveStockCountQuantities(id, [{ lineId: b.id, countedQty: 0, reason: "분실 확인" }, ...rest.map((l) => ({ lineId: l.id, countedQty: Number(l.systemQty) }))])
+    void p
+    const still = await sc.confirmStockCount({ countId: id, requestId: rid() })
+    assert.equal(still.success, true, JSON.stringify(still))
+    assert.equal(await onHand(balB.id), 0, "0 입력은 실제로 없음으로 조정")
+  })
+
+  await t("C13 P-4: 미실사 제외 사유를 명시하면 그 줄은 조정하지 않고 사유가 감사로그와 줄에 남는다", async () => {
+    await prisma.stockCount.updateMany({ where: { tenantId, warehouseId: wh.id, status: "IN_PROGRESS" }, data: { status: "CANCELLED" } })
+    const created = await sc.createStockCount({ warehouseId: wh.id })
+    assert.ok(created.success)
+    if (!created.success) return
+    const id = created.data.id
+    const d = await detail(id)
+    const a = lineOf(d, "RM-1", "LOT-A")
+    const p = lineOf(d, "FG-1", null)
+    const onHandA = await onHand(balA.id)
+    await sc.saveStockCountQuantities(id, d.lines.filter((l) => l.id !== a.id).map((l) => ({ lineId: l.id, countedQty: Number(l.systemQty) })))
+    void p
+    const r = await sc.confirmStockCount({ countId: id, requestId: rid(), excludeUncountedReason: "  창고 폐쇄로 LOT-A 확인 불가  " })
+    assert.equal(r.success, true, JSON.stringify(r))
+    assert.equal(await onHand(balA.id), onHandA, "미실사 제외 줄은 조정되지 않음")
+    const line = await prisma.stockCountLine.findUniqueOrThrow({ where: { id: a.id } })
+    assert.match(line.reason ?? "", /미실사 제외.*창고 폐쇄/)
+    const audit = await prisma.auditLog.findFirst({ where: { tenantId, entityType: "StockCount", entityId: id, action: "UPDATE" }, orderBy: { actedAt: "desc" } })
+    assert.equal((audit?.afterData as { uncountedExcludedReason?: string } | null)?.uncountedExcludedReason, "창고 폐쇄로 LOT-A 확인 불가")
   })
 
   console.log(`\n${pass} passed`)
