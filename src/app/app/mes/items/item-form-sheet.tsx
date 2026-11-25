@@ -72,6 +72,7 @@ const DEFAULT_FORM_VALUES: ItemFormValues = {
   manualLotPolicy: "ALLOWED",
   status:          "ACTIVE",
   defaultWarehouseId: null,
+  safetyStock:     "0",
 }
 
 const UOM_OPTIONS = [
@@ -96,6 +97,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   NOT_FOUND:               "품목을 찾을 수 없습니다.",
   FORBIDDEN:               "권한이 없습니다.",
   INVALID_WAREHOUSE:       "선택한 기본 입고창고를 찾을 수 없습니다.",
+  INVALID_SAFETY_STOCK:    "안전재고는 0 이상의 숫자(소수 6자리까지)로 입력해 주세요.",
 }
 
 const itemTypeBadgeClass: Record<string, string> = {
@@ -323,6 +325,13 @@ export function ItemFormSheet({
             label="규격"
             placeholder="예: t3.0 x 1000 x 2000"
             rows={2}
+          />
+
+          <FormTextField
+            control={form.control}
+            name="safetyStock"
+            label="안전재고"
+            placeholder="예: 100 (MRP 계산 시 부족 여부 판단에 사용)"
           />
 
           {/* 기본 입고창고 (선택) */}

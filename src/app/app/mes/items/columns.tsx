@@ -101,6 +101,17 @@ export function getColumns(callbacks: {
       ),
     },
     {
+      id:     "safetyStock",
+      header: "안전재고",
+      accessorFn: (item) => Number(item.safetyStock ?? 0),
+      cell: ({ row }) => (
+        <span className="text-[14px] tabular-nums">
+          {Number(row.original.safetyStock ?? 0).toLocaleString("ko-KR", { maximumFractionDigits: 6 })}
+        </span>
+      ),
+      meta: { align: "right" },
+    },
+    {
       accessorKey: "spec",
       header:      "규격",
       cell: ({ row }) => (

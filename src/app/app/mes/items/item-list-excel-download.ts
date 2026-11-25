@@ -8,6 +8,7 @@ export type ItemListExcelRow = {
   spec: string | null
   uom: string
   isLotTracked: boolean
+  safetyStock?: string | number | null
   status: string
   categoryName?: string | null
   itemGroupName?: string | null
@@ -20,12 +21,13 @@ const ITEM_TYPE_LABEL: Record<string, string> = { RAW_MATERIAL: "원자재", SEM
 export async function downloadItemListExcel(rows: ItemListExcelRow[], scope: Array<[string, string]>): Promise<void> {
   const cells: ExcelCell[][] = rows.map((r) => [
     r.code, r.name, ITEM_TYPE_LABEL[r.itemType] ?? r.itemType, r.spec ?? "", r.uom, r.isLotTracked ? "Y" : "N", r.status === "ACTIVE" ? "Y" : "N",
+    Number(r.safetyStock ?? 0),
     r.categoryName ?? "", r.itemGroupName ?? "", r.defaultWarehouseName ?? "",
   ])
   await downloadSafeExcel({
     filename: `품목목록_${kstDateStamp()}.xlsx`,
     sheetName: "품목",
-    header: ["품목코드", "품목명", "품목유형", "규격", "단위", "LOT관리", "사용", "품목분류", "품목군", "기본창고"],
+    header: ["품목코드", "품목명", "품목유형", "규격", "단위", "LOT관리", "사용", "안전재고", "품목분류", "품목군", "기본창고"],
     rows: cells,
     scope: [...scope, ["행 수", rows.length], ["내려받은 시각", new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })]],
   })

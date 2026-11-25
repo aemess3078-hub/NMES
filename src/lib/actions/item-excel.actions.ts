@@ -5,6 +5,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { UOM } from "@prisma/client"
 import { friendlyImportError } from "@/lib/excel/import-error"
+import { formatScaledQty, toScaledQty } from "@/lib/quantity-scale"
 
 // ─── 상수 ─────────────────────────────────────────────────────────────────────
 
@@ -21,6 +22,7 @@ const COL_SPEC     = "규격"
 const COL_UOM      = "단위"
 const COL_LOT      = "LOT관리여부"
 const COL_STATUS   = "사용여부"
+const COL_SAFETY   = "안전재고"
 
 // ─── 공개 타입 ────────────────────────────────────────────────────────────────
 
@@ -42,6 +44,8 @@ export type ValidatedItemRow = {
   spec: string | null
   isLotTracked: boolean
   status: "ACTIVE" | "INACTIVE"
+  /** 안전재고(6자리 문자열). 엑셀 칸이 비어 있으면 null → 신규 품목은 0 */
+  safetyStock?: string | null
 }
 
 export type ItemValidationResult = {
@@ -176,6 +180,19 @@ export async function validateItemExcelRows(
       rowErr.push({ rowNum, column: COL_STATUS, message: "Y 또는 N만 입력할 수 있습니다." })
     }
 
+    // ── 안전재고 (선택) ──
+    let safetyStock: string | null = null
+    const safetyRaw = str(row[COL_SAFETY])
+    if (safetyRaw) {
+      try {
+        const scaled = toScaledQty(safetyRaw.replace(/,/g, ""), "안전재고")
+        if (scaled < BigInt(0)) throw new Error("negative")
+        safetyStock = formatScaledQty(scaled)
+      } catch {
+        rowErr.push({ rowNum, column: COL_SAFETY, message: "안전재고는 0 이상의 숫자(소수 6자리까지)여야 합니다." })
+      }
+    }
+
     // ── 규격 (선택) ──
     const spec = str(row[COL_SPEC]) || null
     if (spec && spec.length > 200) {
@@ -195,6 +212,7 @@ export async function validateItemExcelRows(
         spec,
         isLotTracked: lotRaw === "Y",
         status:       statusRaw === "Y" ? "ACTIVE" : "INACTIVE",
+        safetyStock,
       })
     }
   }
@@ -236,6 +254,13 @@ export async function importValidatedItems(
   const categoryMap = new Map(validCategories.map((c) => [c.id, c]))
 
   for (const row of rows) {
+    if (row.safetyStock !== undefined && row.safetyStock !== null) {
+      try {
+        if (toScaledQty(row.safetyStock, "안전재고") < BigInt(0)) throw new Error("negative")
+      } catch {
+        return { success: false, error: `${row.rowNum}행: 안전재고가 올바르지 않습니다. 다시 검증해 주세요.` }
+      }
+    }
     if (!categoryMap.has(row.categoryId)) {
       return { success: false, error: `${row.rowNum}행: 유효하지 않은 품목분류입니다. 다시 검증해 주세요.` }
     }
@@ -259,6 +284,7 @@ export async function importValidatedItems(
             uom:             row.uom,
             spec:            row.spec,
             isLotTracked:    row.isLotTracked,
+            ...(row.safetyStock ? { safetyStock: row.safetyStock } : {}),
             isSerialTracked: false,
             lotNumberingType: "DEFAULT",
             manualLotPolicy:  "ALLOWED",

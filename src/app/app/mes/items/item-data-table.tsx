@@ -171,6 +171,7 @@ export function ItemDataTable({ items, categories, itemGroups, warehouses, tenan
         manualLotPolicy: editingItem.manualLotPolicy,
         status:          editingItem.status,
         defaultWarehouseId: editingItem.defaultWarehouseId ?? null,
+        safetyStock:     String(editingItem.safetyStock ?? "0"),
       }
     : undefined
 
@@ -213,7 +214,7 @@ export function ItemDataTable({ items, categories, itemGroups, warehouses, tenan
               await downloadItemListExcel(
                 visibleItems.map((i) => ({
                   code: i.code, name: i.name, itemType: i.itemType, spec: i.spec, uom: i.uom, isLotTracked: i.isLotTracked, status: i.status,
-                  categoryName: i.category?.name ?? null, itemGroupName: i.itemGroup?.name ?? null, defaultWarehouseName: i.defaultWarehouse?.name ?? null,
+                  safetyStock: String(i.safetyStock ?? "0"), categoryName: i.category?.name ?? null, itemGroupName: i.itemGroup?.name ?? null, defaultWarehouseName: i.defaultWarehouse?.name ?? null,
                 })),
                 [["내려받은 범위", `현재 검색·필터 결과 전체 ${visibleItems.length}건 (페이지 구분 없음)`]],
               )

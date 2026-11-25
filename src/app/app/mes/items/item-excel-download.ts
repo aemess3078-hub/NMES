@@ -3,7 +3,7 @@ export default async function downloadItemTemplate() {
 
   const guideRow = [
     "※ 이 행은 안내용입니다. 데이터 입력 시 삭제하세요.",
-    "", "", "", "", "", "", "",
+    "", "", "", "", "", "", "", "",
   ]
   const headerRow = [
     "품목코드 *",
@@ -14,9 +14,10 @@ export default async function downloadItemTemplate() {
     "단위 *",
     "LOT관리여부 *",
     "사용여부",
+    "안전재고",
   ]
-  const exRow1 = ["ITEM-001", "의료용 마스크", "FIN-001", "GRP-001", "KF94", "EA", "Y", "Y"]
-  const exRow2 = ["RM-001",   "부직포 원단",   "RAW-001", "",        "100g/m2", "M", "N", "Y"]
+  const exRow1 = ["ITEM-001", "의료용 마스크", "FIN-001", "GRP-001", "KF94", "EA", "Y", "Y", 100]
+  const exRow2 = ["RM-001",   "부직포 원단",   "RAW-001", "",        "100g/m2", "M", "N", "Y", 500]
 
   const wsData = [guideRow, headerRow, exRow1, exRow2]
   const ws     = XLSX.utils.aoa_to_sheet(wsData)
@@ -24,7 +25,7 @@ export default async function downloadItemTemplate() {
   ws["!cols"] = [
     { wch: 16 }, { wch: 24 }, { wch: 16 },
     { wch: 14 }, { wch: 16 }, { wch: 8  },
-    { wch: 14 }, { wch: 10 },
+    { wch: 14 }, { wch: 10 }, { wch: 12 },
   ]
 
   const guideData = [
@@ -37,6 +38,7 @@ export default async function downloadItemTemplate() {
     ["단위",          "필수", "수량 단위",                                      "EA, KG, G, L, ML, M, CM, MM, BOX, SET"],
     ["LOT관리여부",   "필수", "LOT 단위 추적 여부",                             "Y 또는 N"],
     ["사용여부",      "선택", "품목 활성화 여부 (기본값 Y=활성)",                "Y = 활성, N = 비활성"],
+    ["안전재고",      "선택", "MRP 계산 시 부족 여부 판단에 쓰는 최소 보유량 (빈칸=변경 없음/신규 0)", "0 이상 숫자, 소수 6자리까지"],
     ["", "", "", ""],
     ["주의사항",      "",    "",                                               ""],
     ["",              "",    "1. 파일 내 품목코드는 중복될 수 없습니다.",       ""],

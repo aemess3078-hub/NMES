@@ -14,6 +14,8 @@ export const itemFormSchema = z.object({
   manualLotPolicy: z.enum(["ALLOWED", "REQUIRED", "DISABLED"]).default("ALLOWED"),
   status:          z.enum(["ACTIVE", "INACTIVE", "DISCONTINUED"]).default("ACTIVE"),
   defaultWarehouseId: z.string().nullable().optional(),
+  // D-06: 안전재고(Decimal 6자리). 빈 값이면 변경하지 않는다(신규는 0).
+  safetyStock:     z.string().nullable().optional(),
 })
 
 export type ItemFormValues = z.infer<typeof itemFormSchema>
