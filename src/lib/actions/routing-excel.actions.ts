@@ -1,5 +1,6 @@
 "use server"
 
+import { checkImportPayload } from "@/lib/excel/import-limits"
 import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
@@ -95,11 +96,12 @@ export async function validateRoutingExcelRows(
   const tenantId = await getTenantId()
   await requireRole("OPERATOR")
 
-  if (rawRows.length > MAX_ROWS) {
+  const payloadError = checkImportPayload(rawRows, MAX_ROWS)
+  if (payloadError) {
     return {
       validGroups: [],
-      errors: [{ rowNum: 0, column: "파일", message: `최대 ${MAX_ROWS}행까지 업로드할 수 있습니다. 현재 ${rawRows.length}행입니다.` }],
-      totalRows: rawRows.length,
+      errors: [{ rowNum: 0, column: "파일", message: payloadError }],
+      totalRows: Array.isArray(rawRows) ? rawRows.length : 0,
     }
   }
 
@@ -362,7 +364,10 @@ export async function importValidatedRoutings(
   const tenantId = await getTenantId()
   const actor = await requireRole("OPERATOR")
 
-  if (groups.length === 0) return { success: false, error: "가져올 라우팅이 없습니다." }
+  if (!Array.isArray(groups) || groups.length === 0) return { success: false, error: "가져올 라우팅이 없습니다." }
+  if (groups.length > MAX_ROWS) return { success: false, error: `한 번에 최대 ${MAX_ROWS}개 라우팅까지 등록할 수 있습니다.` }
+  const payloadError = checkImportPayload(groups, MAX_ROWS)
+  if (payloadError) return { success: false, error: payloadError }
 
   // Re-validate DB conflicts (race condition protection)
   const existingRoutings = await prisma.routing.findMany({

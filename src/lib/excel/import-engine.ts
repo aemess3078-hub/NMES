@@ -8,7 +8,7 @@
  */
 import { createHash } from "node:crypto"
 
-import { IMPORT_MAX_DOCUMENTS, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_MAX_TEXT_LENGTH } from "./import-limits"
+import { IMPORT_MAX_DOCUMENTS, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_MAX_TEXT_LENGTH, checkImportPayload } from "./import-limits"
 export { IMPORT_MAX_DOCUMENTS, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_MAX_TEXT_LENGTH }
 
 export type RawImportRow = Record<string, unknown>
@@ -84,10 +84,7 @@ export function checkImportLimits(rows: unknown): string | null {
   if (!Array.isArray(rows)) return "업로드 데이터를 읽을 수 없습니다. 파일을 다시 선택해 주세요."
   if (rows.length === 0) return "데이터 행이 없습니다."
   if (rows.length > IMPORT_MAX_ROWS) return `한 번에 최대 ${IMPORT_MAX_ROWS}행까지 등록할 수 있습니다. (현재 ${rows.length}행) 파일을 나누어 올려 주세요.`
-  for (const row of rows) {
-    if (typeof row !== "object" || row === null || Array.isArray(row)) return "업로드 데이터 형식이 올바르지 않습니다."
-  }
-  return null
+  return checkImportPayload(rows, IMPORT_MAX_ROWS)
 }
 
 export type DocumentGroup = { key: string; rows: Array<{ rowNum: number; row: RawImportRow }> }

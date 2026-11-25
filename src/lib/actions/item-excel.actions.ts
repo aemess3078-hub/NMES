@@ -1,5 +1,6 @@
 "use server"
 
+import { checkImportPayload } from "@/lib/excel/import-limits"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { UOM } from "@prisma/client"
@@ -63,11 +64,12 @@ export async function validateItemExcelRows(
   const tenantId = await getTenantId()
   await requireRole("OPERATOR")
 
-  if (rawRows.length > MAX_ROWS) {
+  const payloadError = checkImportPayload(rawRows, MAX_ROWS)
+  if (payloadError) {
     return {
       validRows: [],
-      errors: [{ rowNum: 0, column: "파일", message: `최대 ${MAX_ROWS}행까지 업로드 가능합니다. (현재: ${rawRows.length}행)` }],
-      totalRows: rawRows.length,
+      errors: [{ rowNum: 0, column: "파일", message: payloadError }],
+      totalRows: Array.isArray(rawRows) ? rawRows.length : 0,
     }
   }
 
@@ -208,8 +210,8 @@ export async function importValidatedItems(
   const tenantId = await getTenantId()
   const actor    = await requireRole("OPERATOR")
 
-  if (rows.length === 0)        return { success: false, error: "가져올 행이 없습니다." }
-  if (rows.length > MAX_ROWS)   return { success: false, error: `최대 ${MAX_ROWS}행까지 가져올 수 있습니다.` }
+  const payloadError = checkImportPayload(rows, MAX_ROWS)
+  if (payloadError) return { success: false, error: payloadError }
 
   // 서버 재검증 (클라이언트 preview 결과만 신뢰하지 않음)
   const codes       = rows.map((r) => r.code)
