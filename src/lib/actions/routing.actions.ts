@@ -1,5 +1,6 @@
 "use server"
 
+import { requireSessionTenant } from "@/lib/auth/role-permissions"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { RoutingScope, RoutingStatus } from "@prisma/client"
@@ -142,6 +143,7 @@ export async function validateRoutingForItem(params: {
   itemId: string
   routingId: string
 }): Promise<void> {
+  await requireSessionTenant(params.tenantId)
   await validateRoutingForItemContext(prisma, params)
 }
 

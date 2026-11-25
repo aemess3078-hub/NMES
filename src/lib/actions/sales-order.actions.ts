@@ -1,5 +1,6 @@
 "use server"
 
+import { requireSessionTenant } from "@/lib/auth/role-permissions"
 import { markImportRecordDone } from "@/lib/excel/import-runner.server"
 import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
@@ -99,6 +100,7 @@ export async function getSalesOrderStatusRows(tenantId: string) {
 }
 
 export async function getCustomers(tenantId: string) {
+  await requireSessionTenant(tenantId)
   return prisma.businessPartner.findMany({
     where: { tenantId, partnerType: { in: ["CUSTOMER", "BOTH"] } },
     orderBy: { name: "asc" },
@@ -106,6 +108,7 @@ export async function getCustomers(tenantId: string) {
 }
 
 export async function getItemsForSales(tenantId: string) {
+  await requireSessionTenant(tenantId)
   return prisma.item.findMany({
     where: { tenantId, status: "ACTIVE", itemType: "FINISHED" },
     orderBy: { name: "asc" },

@@ -51,6 +51,22 @@ const GUARDED: Array<[string, string, string]> = [
   ["getMaterialReturnItemStock", "material-return", "PURCHASE_ORDER"],
 ]
 
+// 빌드 매니페스트(.next/server/server-reference-manifest.json)에 노출된 액션 중 가드가 없던 것들(Phase 7 사전 점검).
+const TENANT_GUARDED: Array<[string, string, string]> = [
+  ["getWipInventoryRows", "work-order", "tenant"],
+  ["getConfirmedProductionPlanItemsForWorkOrder", "work-order", "tenant"],
+  ["generateManufacturingNo", "work-order", "tenant"],
+  ["getCustomers", "sales-order", "tenant"],
+  ["getItemsForSales", "sales-order", "tenant"],
+  ["generateShipmentNo", "shipment", "tenant"],
+  ["getPopWorkQueueRows", "pop", "tenant"],
+]
+const LOGIN_ONLY_LATE: Array<[string, string]> = [
+  ["getSites", "work-order"],
+  ["getItemsForWorkOrder", "work-order"],
+  ["getEquipments", "work-order"],
+]
+
 let pass = 0
 async function t(name: string, fn: () => Promise<void>) {
   try { await fn(); pass++; console.log(`PASS ${name}`) } catch (e) { console.error(`FAIL ${name}:`, e instanceof Error ? e.message || e.stack : e); process.exitCode = 1 }
@@ -94,6 +110,34 @@ async function main() {
     loginAs(H.users.VIEWER)
     const c = require("../src/lib/actions/costing.actions") as typeof import("../src/lib/actions/costing.actions")
     await assert.rejects(() => c.getWorkOrdersForItem("x"), (e: Error) => !/UNAUTHORIZED/.test(e.message) && e.message.length > 0)
+  })
+  await t("G5 노출 액션 중 가드가 없던 11개: 소스 가드 + 로그아웃 거부 + 타 사업장 tenantId 거부", async () => {
+    for (const [fn, mod] of TENANT_GUARDED) {
+      const src = readFileSync(`src/lib/actions/${mod}.actions.ts`, "utf8")
+      const body = functionBody(src, fn)
+      // POP 모듈은 일반 RolePermission 과 분리돼 있어(test-pop-tool-usage-integrity) 세션 사업장 확인을 직접 한다.
+      const ok = mod === "pop" ? /UNAUTHORIZED[\s\S]*FORBIDDEN/.test(body) : /await requireSessionTenant\(tenantId\)/.test(body)
+      assert.ok(ok, `${mod}.${fn}: tenant guard missing`)
+    }
+    for (const [fn, mod] of LOGIN_ONLY_LATE) {
+      const src = readFileSync(`src/lib/actions/${mod}.actions.ts`, "utf8")
+      assert.ok(/await requireLogin\(\)/.test(functionBody(src, fn)), `${mod}.${fn}: login guard missing`)
+    }
+    assert.ok(/await requireSessionTenant\(params\.tenantId\)/.test(functionBody(readFileSync("src/lib/actions/routing.actions.ts", "utf8"), "validateRoutingForItem")))
+    loginAs(null)
+    for (const [fn, mod] of [...TENANT_GUARDED, ...LOGIN_ONLY_LATE.map(([f, m]) => [f, m, ""] as [string, string, string])]) {
+      const m = require(`../src/lib/actions/${mod}.actions`) as Record<string, (...a: unknown[]) => Promise<unknown>>
+      await assert.rejects(() => m[fn](H.tenantId), (e: Error) => /UNAUTHORIZED/.test(e.message), `${mod}.${fn} logged out`)
+    }
+    loginAs(H.users.MANAGER)
+    for (const [fn, mod] of TENANT_GUARDED) {
+      const m = require(`../src/lib/actions/${mod}.actions`) as Record<string, (...a: unknown[]) => Promise<unknown>>
+      await assert.rejects(() => m[fn]("other-tenant"), (e: Error) => /FORBIDDEN/.test(e.message), `${mod}.${fn} other tenant`)
+    }
+    const so = require("../src/lib/actions/sales-order.actions") as typeof import("../src/lib/actions/sales-order.actions")
+    assert.ok(Array.isArray(await so.getCustomers(H.tenantId)))
+    const wo = require("../src/lib/actions/work-order.actions") as typeof import("../src/lib/actions/work-order.actions")
+    assert.ok(Array.isArray(await wo.getSites()))
   })
   await cleanupHarness(H)
   console.log(`

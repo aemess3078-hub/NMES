@@ -1,5 +1,6 @@
 "use server"
 
+import { requireSessionTenant } from "@/lib/auth/role-permissions"
 import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
@@ -374,6 +375,7 @@ export async function getAvailableFinishedGoodsLots(
 }
 
 export async function generateShipmentNo(tenantId: string): Promise<string> {
+  await requireSessionTenant(tenantId)
   const { year } = kstDateParts()
   const prefix = `SH-${year}-`
   const last = await prisma.shipmentOrder.findFirst({

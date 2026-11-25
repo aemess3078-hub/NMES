@@ -19,7 +19,7 @@ import {
   formatProductionPlanQuantity,
   summarizeProductionPlanItemAllocation,
 } from "@/lib/production-plan-workorder-integrity"
-import { requireLogin, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission, requireResourceReadAccess, requireSessionTenant } from "@/lib/auth/role-permissions"
 import {
   lockProductionPlanItemsForUpdate,
   lockWorkOrderForUpdate,
@@ -235,6 +235,7 @@ export async function getWorkOrders(): Promise<WorkOrderWithDetails[]> {
 export type WipInventoryRow = Awaited<ReturnType<typeof getWipInventoryRows>>[number]
 
 export async function getWipInventoryRows(tenantId: string) {
+  await requireSessionTenant(tenantId)
   const workOrders = await prisma.workOrder.findMany({
     where: {
       tenantId,
@@ -500,6 +501,7 @@ export async function getWorkOrderById(id: string): Promise<WorkOrderWithDetails
 }
 
 export async function getSites() {
+  await requireLogin()
   return prisma.site.findMany({
     select: { id: true, code: true, name: true, type: true },
     orderBy: { name: "asc" },
@@ -507,6 +509,7 @@ export async function getSites() {
 }
 
 export async function getItemsForWorkOrder() {
+  await requireLogin()
   return prisma.item.findMany({
     where: { itemType: { in: ["FINISHED", "SEMI_FINISHED"] } },
     select: { id: true, code: true, name: true, spec: true, itemType: true },
@@ -571,6 +574,7 @@ export async function getRoutingsForItem(itemId: string) {
 }
 
 export async function getEquipments() {
+  await requireLogin()
   return prisma.equipment.findMany({
     select: { id: true, code: true, name: true, equipmentType: true, workCenterId: true },
     orderBy: { code: "asc" },
@@ -580,6 +584,7 @@ export async function getEquipments() {
 export async function getConfirmedProductionPlanItemsForWorkOrder(
   tenantId: string
 ): Promise<ProductionPlanItemForWorkOrder[]> {
+  await requireSessionTenant(tenantId)
   const rows = await prisma.productionPlanItem.findMany({
     where: {
       plan: {
@@ -883,6 +888,7 @@ export async function generateManufacturingNo(
   itemId?: string | null,
   sequenceOffset = 0,
 ): Promise<string> {
+  await requireSessionTenant(tenantId)
   const itemContext = await getCnsItemRuleContext(tenantId, itemId)
   // 품목 설정 → 활성 번호 규칙(SERIAL) → 기존 제조번호 규칙 순으로 적용한다.
   return generateManufacturingNoRuleAware(prisma, tenantId, itemContext, new Date(), sequenceOffset)

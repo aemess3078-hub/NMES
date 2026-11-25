@@ -233,6 +233,13 @@ export async function requireLogin(user?: CurrentUser | null): Promise<CurrentUs
   return current
 }
 
+/** 로그인 확인 + 클라이언트가 넘긴 tenantId 가 세션 사업장과 같은지 확인한다(교차 사업장 조회 차단). */
+export async function requireSessionTenant(tenantId: string, user?: CurrentUser | null): Promise<CurrentUser> {
+  const current = await requireLogin(user)
+  if (current.tenantId !== tenantId) throw new Error("FORBIDDEN")
+  return current
+}
+
 export async function requireResourceReadAccess(
   resource: string,
   user?: CurrentUser | null,

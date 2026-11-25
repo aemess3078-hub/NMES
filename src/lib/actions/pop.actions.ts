@@ -5,7 +5,7 @@ import { OperationStatus, Prisma, WipUnitStatus, WorkOrderStatus } from "@prisma
 import { revalidatePath } from "next/cache"
 import { headers } from "next/headers"
 import { getGoodQtySoFarForRoot } from "@/lib/actions/rework-return.helpers"
-import { getTenantId, requireRole } from "@/lib/auth"
+import { getCurrentUser, getTenantId, requireRole } from "@/lib/auth"
 import { createLoginHistoryLog } from "@/lib/login-history"
 import {
   IP_FAIL_WINDOW_MS,
@@ -480,6 +480,10 @@ async function workOrderHasMaterialIssuance(
 }
 
 export async function getPopWorkQueueRows(tenantId: string): Promise<PopWorkQueueRow[]> {
+  // POP 작업자 액션은 일반 MES 역할 권한과 분리돼 있어 세션 사업장만 확인한다.
+  const sessionUser = await getCurrentUser()
+  if (!sessionUser) throw new Error("UNAUTHORIZED")
+  if (sessionUser.tenantId !== tenantId) throw new Error("FORBIDDEN")
   const operations = await prisma.workOrderOperation.findMany({
     where: {
       status: { in: ["PENDING", "IN_PROGRESS"] },
