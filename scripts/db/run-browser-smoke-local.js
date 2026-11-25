@@ -40,8 +40,13 @@ const env = {
   NEXT_PUBLIC_BRAND: process.env.NEXT_PUBLIC_BRAND || "newmes", // 생산진행 현황은 NewMES 브랜드 전용 페이지
 }
 delete env.OPENAI_API_KEY
-delete env.NEXT_PUBLIC_SUPABASE_URL
-delete env.SUPABASE_SERVICE_ROLE_KEY
+// 값을 지우기만 하면 Next 가 프로젝트의 .env.local 에서 실제 Supabase 값을 다시 읽는다(Phase 8-A 에서 실제로 발생).
+// 이미 정의된 환경변수는 .env 파일이 덮어쓰지 않으므로, 외부 서비스 값은 닿을 수 없는 로컬 자리표시 값으로 고정한다.
+env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:9"
+env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "local-disabled"
+env.SUPABASE_SERVICE_ROLE_KEY = "local-disabled"
+env.SUPABASE_MANAGEMENT_ACCESS_TOKEN = "local-disabled"
+env.OPENAI_API_KEY = "local-disabled"
 
 function ensureTenant() {
   const script = `
