@@ -82,6 +82,7 @@
     "test:outsourcing-flow-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-outsourcing-flow-db.ts",
     "test:replenishment-flow": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-replenishment-flow.ts",
     "test:pop-process-filter": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-pop-process-filter.ts",
+    "test:stock-transfer-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-stock-transfer-db.ts",
     "test:shipment-fifo-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-shipment-fifo-db.ts",
     "test:outsourcing-concurrency-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-outsourcing-concurrency-db.ts",
     "test:lot-trace-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-lot-trace-db.ts",

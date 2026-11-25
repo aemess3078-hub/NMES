@@ -1,6 +1,7 @@
 import { getTenantId } from "@/lib/auth"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 import { getGroupedInventoryBalances, getSitesForInventory } from "@/lib/actions/inventory.actions"
+import Link from "next/link"
 import { InventoryDataTable } from "./inventory-data-table"
 
 export const dynamic = "force-dynamic"
@@ -33,6 +34,9 @@ export default async function InventoryPage() {
             전체 품목의 재고현황을 조회합니다. 품목 행을 클릭하면 LOT/창고별 상세 재고가 펼쳐집니다.
           </p>
         </div>
+        <Link href="/app/mes/inventory/transfers" className="text-[14px] text-primary underline-offset-4 hover:underline">
+          재고이동 이력
+        </Link>
       </div>
       <InventoryDataTable data={groups} sites={sites} />
     </div>

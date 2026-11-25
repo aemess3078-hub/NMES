@@ -90,7 +90,18 @@ export async function getMaterialInventoryBalances(): Promise<InventoryBalanceWi
   const rows = await prisma.inventoryBalance.findMany({
     where: {
       tenantId,
-      item: { tenantId, itemType: { in: ["RAW_MATERIAL", "CONSUMABLE"] } },
+      // 자재재고 = 원자재·소모품 + 구매입고(PO RECEIPT) 이력이 있는 반제품(A-18).
+      // 반제품·완제품 전체를 넣지 않고, 실제로 발주 입고된 반제품만 포함한다.
+      item: {
+        tenantId,
+        OR: [
+          { itemType: { in: ["RAW_MATERIAL", "CONSUMABLE"] } },
+          {
+            itemType: "SEMI_FINISHED",
+            inventoryTxns: { some: { tenantId, txType: "RECEIPT", refType: "PURCHASE_ORDER" } },
+          },
+        ],
+      },
       site: { tenantId },
       warehouse: { tenantId },
       OR: [{ lotId: null }, { lot: { tenantId } }],
@@ -275,6 +286,10 @@ export async function getGroupedMaterialInventoryBalances(): Promise<GroupedMate
     .map(({ group, lotIdSet, warehouseIdSet }) => {
       group.lotCount = lotIdSet.size
       group.warehouseCount = warehouseIdSet.size
+      // 행별 Decimal 수량을 Number 로 더한 합계의 부동소수 오차를 DB 자릿수(6자리)로 정리한다(화면 표시값과 엑셀 값 일치).
+      group.totalQtyOnHand = Math.round(group.totalQtyOnHand * 1e6) / 1e6
+      group.totalQtyAvailable = Math.round(group.totalQtyAvailable * 1e6) / 1e6
+      group.totalQtyHold = Math.round(group.totalQtyHold * 1e6) / 1e6
       return group
     })
     .sort((a, b) => a.itemCode.localeCompare(b.itemCode))
@@ -397,6 +412,10 @@ export async function getGroupedInventoryBalances(): Promise<GroupedInventorySto
     .map(({ group, lotIdSet, warehouseIdSet }) => {
       group.lotCount = lotIdSet.size
       group.warehouseCount = warehouseIdSet.size
+      // 행별 Decimal 수량을 Number 로 더한 합계의 부동소수 오차를 DB 자릿수(6자리)로 정리한다(화면 표시값과 엑셀 값 일치).
+      group.totalQtyOnHand = Math.round(group.totalQtyOnHand * 1e6) / 1e6
+      group.totalQtyAvailable = Math.round(group.totalQtyAvailable * 1e6) / 1e6
+      group.totalQtyHold = Math.round(group.totalQtyHold * 1e6) / 1e6
       return group
     })
     .sort((a, b) => a.itemCode.localeCompare(b.itemCode))
