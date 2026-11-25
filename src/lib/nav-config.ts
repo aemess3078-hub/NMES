@@ -95,6 +95,7 @@ export const MES_NAV: NavItem[] = [
           { id: 'nav-purchase-orders', parentId: 'nav-material', label: '자재발주현황', icon: 'ShoppingCart', href: '/app/mes/purchase-orders', displayOrder: 1, children: [] },
           { id: 'nav-material-receipt', parentId: 'nav-material', label: '자재입고현황', icon: 'PackagePlus', href: '/app/mes/material-receipt', displayOrder: 2, children: [] },
           { id: 'nav-material-issue', parentId: 'nav-material', label: '자재출고현황', icon: 'FileInput', href: '/app/mes/material-issue', displayOrder: 3, children: [] },
+          { id: 'nav-material-issue-history', parentId: 'nav-material', label: '자재출고이력', icon: 'History', href: '/app/mes/material-issue-history', displayOrder: 3.2, children: [] },
           // 청운커팅 사업계획서 정본 '자재관리 > 반품관리' (PR #50)
           { id: 'nav-material-return', parentId: 'nav-material', label: '반품관리', icon: 'Undo2', href: '/app/mes/material-return', displayOrder: 3.4, children: [] },
           // 기존 NMES 공통기능 — 재고현황(정본)과 별개로 유지. 두 화면의 기능 중복 정리는 후속 업무분석 대상.

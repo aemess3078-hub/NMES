@@ -13,8 +13,16 @@ import { recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
 import { Prisma } from "@prisma/client"
 import { randomUUID } from "node:crypto"
 import { toUserMessage } from "@/lib/errors/user-error"
+import { requireMaterialIssueReader } from "@/lib/material-issue/lot-read-access"
+import {
+  findIssueWorkOrderPage,
+  normalizeIssuePage,
+  normalizeIssuePageSize,
+  parseIssueSearchTerms,
+} from "@/lib/material-issue/issue-search"
 import { lockLotForShare } from "@/lib/quantity-concurrency"
 import {
+  computeRequiredMaterialQty,
   ISSUE_REQUEST_CONFLICT_MESSAGE,
   ISSUE_REQUEST_ID_INVALID_MESSAGE,
   ISSUE_REQUEST_TX_NO_CONFLICT_MESSAGE,
@@ -111,35 +119,127 @@ function toScaledQuantity(value: number): bigint | null {
 
 // ─── 자재출고 대상 WorkOrder 조회 ─────────────────────────────────────────────
 
+const ISSUE_WORK_ORDER_STATUSES: ("RELEASED" | "IN_PROGRESS")[] = ["RELEASED", "IN_PROGRESS"]
+
+const ISSUE_WORK_ORDER_INCLUDE = {
+  item: { select: { id: true, code: true, name: true } },
+  site: { select: { id: true, name: true } },
+  bom: {
+    include: {
+      bomItems: {
+        include: {
+          componentItem: {
+            select: { id: true, code: true, name: true, uom: true, spec: true, isLotTracked: true, itemType: true },
+          },
+        },
+        orderBy: { seq: "asc" },
+      },
+    },
+  },
+  materialReservations: true,
+} satisfies Prisma.WorkOrderInclude
+
+type IssueWorkOrderRecord = Prisma.WorkOrderGetPayload<{ include: typeof ISSUE_WORK_ORDER_INCLUDE }>
+
+const ISSUE_WORK_ORDER_ORDER_BY: Prisma.WorkOrderOrderByWithRelationInput[] = [{ dueDate: "asc" }, { orderNo: "asc" }]
+
 export async function getWorkOrdersForIssue(
   tenantId: string
 ): Promise<WorkOrderForIssue[]> {
   await requireResourceReadAccess("PURCHASE_ORDER")
   const workOrders = await prisma.workOrder.findMany({
-    where: {
-      tenantId,
-      status: { in: ["RELEASED", "IN_PROGRESS"] },
-    },
-    include: {
-      item: { select: { id: true, code: true, name: true } },
-      site: { select: { id: true, name: true } },
-      bom: {
-        include: {
-          bomItems: {
-            include: {
-              componentItem: {
-                select: { id: true, code: true, name: true, uom: true, spec: true, isLotTracked: true, itemType: true },
-              },
-            },
-            orderBy: { seq: "asc" },
-          },
-        },
-      },
-      materialReservations: true,
-    },
-    orderBy: [{ dueDate: "asc" }, { orderNo: "asc" }],
+    where: { tenantId, status: { in: ISSUE_WORK_ORDER_STATUSES } },
+    include: ISSUE_WORK_ORDER_INCLUDE,
+    orderBy: ISSUE_WORK_ORDER_ORDER_BY,
   })
+  return buildIssueRows(tenantId, workOrders)
+}
 
+export type WorkOrderIssuePage = {
+  rows: WorkOrderForIssue[]
+  /** 검색 조건과 같은 기준의 전체 결과 건수(페이지 크기와 무관). */
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  query: string
+}
+
+/**
+ * 자재출고현황 통합 검색 + 서버 페이지네이션(C-02, A-05). 범위(릴리즈/진행중 작업지시)와 정렬은 그대로이고 검색은 AND 로 적용된다.
+ * 검색어는 LIKE 가 아니라 strpos 로 비교해 %, _, \ 가 와일드카드로 해석되지 않는다. 읽기 전용.
+ * includeWorkOrderId: 다른 화면에서 작업지시를 지정해 넘어온 경우 검색·페이지와 무관하게 그 작업지시를 포함한다(범위 안일 때만).
+ */
+export async function searchWorkOrdersForIssue(
+  clientTenantId: string,
+  input: { q?: string; page?: number; pageSize?: number; includeWorkOrderId?: string } = {},
+): Promise<WorkOrderIssuePage> {
+  const { tenantId } = await requireMaterialIssueReader(clientTenantId)
+  const terms = parseIssueSearchTerms(input.q)
+  const pageSize = normalizeIssuePageSize(input.pageSize)
+  const requestedPage = normalizeIssuePage(input.page)
+
+  const found = await findIssueWorkOrderPage(prisma, {
+    tenantId,
+    statuses: ISSUE_WORK_ORDER_STATUSES,
+    terms,
+    page: requestedPage,
+    pageSize,
+  })
+  const { total, page, totalPages } = found
+  const fetched = found.ids.length
+    ? await prisma.workOrder.findMany({ where: { tenantId, id: { in: found.ids } }, include: ISSUE_WORK_ORDER_INCLUDE })
+    : []
+  const byId = new Map(fetched.map((wo) => [wo.id, wo]))
+  const workOrders = found.ids.map((id) => byId.get(id)).filter((wo): wo is IssueWorkOrderRecord => !!wo)
+
+  const includeId = typeof input.includeWorkOrderId === "string" ? input.includeWorkOrderId.trim() : ""
+  if (includeId && !workOrders.some((wo) => wo.id === includeId)) {
+    const extra = await prisma.workOrder.findFirst({
+      where: { id: includeId, tenantId, status: { in: ISSUE_WORK_ORDER_STATUSES } },
+      include: ISSUE_WORK_ORDER_INCLUDE,
+    })
+    if (extra) workOrders.unshift(extra)
+  }
+
+  return { rows: await buildIssueRows(tenantId, workOrders), total, page, pageSize, totalPages, query: terms.join(" ") }
+}
+
+/** 화면 상단 요약(출고 대기/완료/제조번호 보유). 검색·페이지와 무관한 전체 범위 기준이며 필요한 열만 읽는다. */
+export async function getMaterialIssueSummary(
+  clientTenantId: string,
+): Promise<{ pending: number; completed: number; withManufacturingNo: number }> {
+  const { tenantId } = await requireMaterialIssueReader(clientTenantId)
+  const rows = await prisma.workOrder.findMany({
+    where: { tenantId, status: { in: ISSUE_WORK_ORDER_STATUSES } },
+    select: {
+      plannedQty: true,
+      manufacturingNo: true,
+      bom: { select: { bomItems: { select: { componentItemId: true, qtyPer: true, scrapRate: true } } } },
+      materialReservations: { select: { itemId: true, issuedQty: true } },
+    },
+  })
+  let pending = 0
+  let completed = 0
+  let withManufacturingNo = 0
+  for (const wo of rows) {
+    const plannedQty = Number(wo.plannedQty)
+    const items = wo.bom.bomItems
+    const allIssued =
+      items.length > 0 &&
+      items.every((bi) => {
+        const required = computeRequiredMaterialQty(bi.qtyPer, plannedQty, bi.scrapRate)
+        const reservation = wo.materialReservations.find((r) => r.itemId === bi.componentItemId)
+        return Math.max(0, required - (reservation ? Number(reservation.issuedQty) : 0)) <= 0
+      })
+    if (allIssued) completed += 1
+    else pending += 1
+    if (wo.manufacturingNo) withManufacturingNo += 1
+  }
+  return { pending, completed, withManufacturingNo }
+}
+
+async function buildIssueRows(tenantId: string, workOrders: IssueWorkOrderRecord[]): Promise<WorkOrderForIssue[]> {
   // 전체 필요 품목 ID 수집 → 재고 일괄 조회
   const allItemIdSet = new Set(
     workOrders.flatMap((wo) => wo.bom.bomItems.map((bi) => bi.componentItemId))
@@ -163,8 +263,8 @@ export async function getWorkOrdersForIssue(
     const plannedQty = Number(wo.plannedQty)
 
     const materials: MaterialRequirement[] = wo.bom.bomItems.map((bi) => {
-      const baseQty = Number(bi.qtyPer) * plannedQty
-      const requiredQty = Math.round(baseQty * (1 + Number(bi.scrapRate)) * 1000) / 1000
+      // 서버 검증(issueMaterialsForWorkOrder)과 같은 계산식 — 화면의 '잔여'와 서버의 출고 가능 잔량이 어긋나지 않게 한다
+      const requiredQty = computeRequiredMaterialQty(bi.qtyPer, plannedQty, bi.scrapRate)
       const reservation = wo.materialReservations.find(
         (r) => r.itemId === bi.componentItemId
       )
