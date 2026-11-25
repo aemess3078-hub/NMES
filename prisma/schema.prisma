@@ -460,6 +460,8 @@ model Tenant {
   gateways                      EdgeGateway[]
   salesOrders                   SalesOrder[]                   @relation("TenantSalesOrders")
   measuringInstruments          MeasuringInstrument[]          @relation("TenantMeasuringInstruments")
+  itemSuppliers                 ItemSupplier[]                 @relation("TenantItemSuppliers")
+  mrpRuns                       MrpRun[]                       @relation("TenantMrpRuns")
   shipmentOrders                ShipmentOrder[]                @relation("TenantShipmentOrders")
   purchaseOrders                PurchaseOrder[]                @relation("TenantPurchaseOrders")
   itemPrices                    ItemPrice[]                    @relation("TenantItemPrices")
@@ -693,6 +695,7 @@ model BusinessPartner {
   tenant                  Tenant           @relation(fields: [tenantId], references: [id])
   salesOrders             SalesOrder[]     @relation("CustomerSalesOrders")
   purchaseOrders          PurchaseOrder[]  @relation("SupplierPurchaseOrders")
+  supplierItems           ItemSupplier[]   @relation("SupplierItemSuppliers")
   itemPrices              ItemPrice[]      @relation("PartnerPrices")
   quotations              Quotation[]      @relation("CustomerQuotations")
   projectOrders           ProjectOrder[]   @relation("CustomerProjectOrders")
@@ -762,6 +765,8 @@ model Item {
   lotPrefix          String?
   manualLotPolicy    ManualLotPolicy  @default(ALLOWED)
   status             ItemStatus       @default(ACTIVE)
+  /// D-06 안전재고(목표 재고수량). 미설정은 0. 음수 불가(DB CHECK).
+  safetyStock        Decimal          @default(0) @db.Decimal(18, 6)
   defaultWarehouseId String?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
@@ -793,6 +798,8 @@ model Item {
   shipmentItems           ShipmentItem[]          @relation("ItemShipmentItems")
   purchaseOrderItems      PurchaseOrderItem[]     @relation("ItemPurchaseOrderItems")
   itemPrices              ItemPrice[]             @relation("ItemPrices")
+  itemSuppliers           ItemSupplier[]          @relation("ItemItemSuppliers")
+  mrpRunSuggestions       MrpRunSuggestion[]
   quotationItems          QuotationItem[]         @relation("ItemQuotationItems")
   projectOrders           ProjectOrder[]          @relation("ItemProjectOrders")
   itemCosts               ItemCost[]              @relation("ItemCosts")
@@ -2622,6 +2629,10 @@ model PurchaseOrder {
   totalAmount  Decimal?            @db.Decimal(18, 2)
   currency     String              @default("KRW")
   note         String?
+  /// D-08 미납 잔량 종결(CLOSED) 이력 — 발주수량·입고수량·단가는 바꾸지 않는다.
+  closedAt     DateTime?
+  closedByName String?
+  closeReason  String?
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
@@ -2631,6 +2642,7 @@ model PurchaseOrder {
   items                 PurchaseOrderItem[]
   lotNumberReservations LotNumberReservation[]
   materialReturns       MaterialReturn[]
+  mrpPurchases          MrpRunPurchase[]       @relation("PurchaseOrderMrpPurchases")
 
   @@unique([tenantId, orderNo])
   @@index([tenantId])
@@ -2646,6 +2658,8 @@ model PurchaseOrderItem {
   qty                  Decimal @db.Decimal(18, 6)
   unitPrice            Decimal @db.Decimal(18, 2)
   receivedQty          Decimal @default(0) @db.Decimal(18, 6)
+  /// D-08 종결한 미납 수량. 유효 예정입고 = qty - receivedQty - closedQty (0 미만이면 0)
+  closedQty            Decimal @default(0) @db.Decimal(18, 6)
   stockAtOrder         Decimal @default(0) @db.Decimal(18, 6)
   note                 String?
 
@@ -3810,4 +3824,98 @@ model InstrumentStatusHistory {
   instrument MeasuringInstrument @relation(fields: [instrumentId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, instrumentId, changedAt])
+}
+
+// ─── Phase 5 (D-06): 품목별 공급처 ─────────────────────────────────────────────
+// 구매단가는 기존 ItemPrice 를 그대로 쓴다(여기에 단가 컬럼을 중복으로 두지 않는다).
+// DB 제약(마이그레이션 SQL): 활성 기본 공급처는 품목당 1개(부분 유니크 인덱스 ItemSupplier_one_default_per_item), MOQ·배수 > 0, 조달기간 >= 0.
+model ItemSupplier {
+  id            String   @id @default(cuid())
+  tenantId      String
+  itemId        String
+  supplierId    String
+  isDefault     Boolean  @default(false)
+  priority      Int      @default(100)
+  leadTimeDays  Int?
+  moq           Decimal? @db.Decimal(18, 6)
+  orderMultiple Decimal? @db.Decimal(18, 6)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant   Tenant          @relation("TenantItemSuppliers", fields: [tenantId], references: [id])
+  item     Item            @relation("ItemItemSuppliers", fields: [itemId], references: [id], onDelete: Cascade)
+  supplier BusinessPartner @relation("SupplierItemSuppliers", fields: [supplierId], references: [id])
+
+  @@unique([tenantId, itemId, supplierId])
+  @@index([tenantId, itemId])
+  @@index([tenantId, supplierId])
+}
+
+// ─── Phase 5 (D-07): MRP 실행이력 ──────────────────────────────────────────────
+// MrpRun / MrpRunSuggestion 은 저장 후 수정·삭제할 수 없다(DB 트리거 — 계산 스냅샷 불변).
+// 이후의 발주 처리는 별도 테이블 MrpRunPurchase(추가 전용, 수정 불가·삭제는 발주 삭제 시 연쇄 허용)에 기록하고,
+// 제안별 잔여 수량 = suggestedQty - SUM(MrpRunPurchase.qty) 로 계산한다.
+model MrpRun {
+  id               String   @id @default(cuid())
+  tenantId         String
+  requestKey       String
+  runType          String   @default("ORDER_MRP")
+  params           Json
+  inputSnapshot    Json
+  resultSnapshot   Json
+  demandCount      Int
+  materialCount    Int
+  shortMaterialCount Int
+  warningCount     Int
+  createdById      String?
+  createdByName    String?
+  createdAt        DateTime @default(now())
+
+  tenant      Tenant             @relation("TenantMrpRuns", fields: [tenantId], references: [id])
+  suggestions MrpRunSuggestion[]
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, createdAt])
+}
+
+model MrpRunSuggestion {
+  id                String    @id @default(cuid())
+  runId             String
+  itemId            String
+  supplierId        String?
+  requiredQty       Decimal   @db.Decimal(18, 6)
+  shortageQty       Decimal   @db.Decimal(18, 6)
+  safetyTopUp       Decimal   @db.Decimal(18, 6)
+  suggestedQty      Decimal   @db.Decimal(18, 6)
+  firstShortageOn   DateTime? @db.Date
+  leadTimeDays      Int?
+  suggestedOrderOn  DateTime? @db.Date
+  needsReview       Boolean   @default(false)
+  reviewReason      String?
+
+  run       MrpRun             @relation(fields: [runId], references: [id], onDelete: Restrict)
+  item      Item               @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  purchases MrpRunPurchase[]
+
+  @@unique([runId, itemId])
+  @@index([itemId])
+}
+
+model MrpRunPurchase {
+  id              String   @id @default(cuid())
+  tenantId        String
+  suggestionId    String
+  purchaseOrderId String
+  qty             Decimal  @db.Decimal(18, 6)
+  requestId       String
+  createdByName   String?
+  createdAt       DateTime @default(now())
+
+  suggestion    MrpRunSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder    @relation("PurchaseOrderMrpPurchases", fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, suggestionId])
+  @@index([suggestionId])
+  @@index([purchaseOrderId])
 }

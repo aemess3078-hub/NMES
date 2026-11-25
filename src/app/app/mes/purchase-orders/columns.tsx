@@ -43,14 +43,15 @@ const STATUS_CONFIG: Record<
   ORDERED:          { label: "발주완료", variant: "default" },
   PARTIAL_RECEIVED: { label: "부분입고", variant: "outline" },
   RECEIVED:         { label: "입고완료", variant: "default" },
-  CLOSED:           { label: "종료",     variant: "secondary" },
+  CLOSED:           { label: "미납 종결", variant: "secondary" },
   CANCELLED:        { label: "취소",     variant: "destructive" },
 }
 
 export function getColumns(
   onEdit: (row: PurchaseOrderRow) => void,
   onDelete: (id: string) => void,
-  canMutate = true
+  canMutate = true,
+  onCloseRemainder?: (row: PurchaseOrderRow) => void
 ): ColumnDef<PurchaseOrderRow>[] {
   return [
     {
@@ -179,6 +180,11 @@ export function getColumns(
                   <DropdownMenuItem onClick={() => onEdit(row.original)}>
                     <Pencil className="mr-2 h-4 w-4" /> 수정
                   </DropdownMenuItem>
+                  {onCloseRemainder && canGoToReceipt && !/^OS-/.test(row.original.orderNo) && (
+                    <DropdownMenuItem onClick={() => onCloseRemainder(row.original)}>
+                      미납 잔량 종결
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"

@@ -12,7 +12,7 @@ import { lockPurchaseOrderItemsForUpdate } from "@/lib/quantity-concurrency"
 import { recordAuditLog } from "@/lib/audit-log"
 import { BUSINESS_NUMBER_MAX_ATTEMPTS, isUniqueConstraintError } from "@/lib/business-numbering"
 import { assertWithinRemaining, validateReceivingQuantities } from "@/lib/receiving-quantity"
-import { formatScaledQty } from "@/lib/quantity-scale"
+import { formatScaledQty, toScaledQty } from "@/lib/quantity-scale"
 import { UserError, toUserMessage, sanitizeForLog, GENERIC_ERROR_MESSAGE } from "@/lib/errors/user-error"
 import { allocateReceivingTxNo } from "@/lib/services/receiving-tx-number.service"
 import {
@@ -282,13 +282,20 @@ async function createReceivingInspectionInternal(
           select: {
             qty: true,
             receivedQty: true,
+            closedQty: true,
             item: { select: { uom: true } },
+            purchaseOrder: { select: { status: true } },
           },
         })
         if (!lockedPurchaseOrderItem) {
           throw new UserError("발주 품목을 찾을 수 없습니다.")
         }
-        assertWithinRemaining(quantities.received, lockedPurchaseOrderItem.qty, lockedPurchaseOrderItem.receivedQty, lockedPurchaseOrderItem.item.uom)
+        // D-08: 잠금을 잡은 뒤 발주 상태를 다시 확인한다(그 사이 미납 잔량이 종결됐을 수 있다). 종결·취소·입고완료 발주에는 입고하지 않는다.
+        if (lockedPurchaseOrderItem.purchaseOrder.status !== "ORDERED" && lockedPurchaseOrderItem.purchaseOrder.status !== "PARTIAL_RECEIVED") {
+          throw new UserError("입고할 수 없는 발주 상태입니다. 발주 상태를 확인해 주세요.")
+        }
+        // 유효 잔량 = 발주 - 입고 - 종결(D-08). 종결수량은 입고 가능 잔량에서 뺀다.
+        assertWithinRemaining(quantities.received, lockedPurchaseOrderItem.qty, formatScaledQty(toScaledQty(lockedPurchaseOrderItem.receivedQty) + toScaledQty(lockedPurchaseOrderItem.closedQty)), lockedPurchaseOrderItem.item.uom)
 
         let consumedReservationId: string | null = null
         let resolvedLotNo: string | null = null

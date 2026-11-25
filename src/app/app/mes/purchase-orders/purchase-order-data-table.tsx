@@ -29,6 +29,7 @@ import { Plus } from "lucide-react"
 import { PurchaseOrderStatus } from "@prisma/client"
 
 import { getColumns, PurchaseOrderRow } from "./columns"
+import { closePurchaseOrderRemainder } from "@/lib/actions/purchase-order-close.actions"
 import { PurchaseOrderFormSheet } from "./purchase-order-form-sheet"
 import { deletePurchaseOrder } from "@/lib/actions/purchase-order.actions"
 import { useUserRole } from "@/lib/contexts/user-role-context"
@@ -96,6 +97,18 @@ export function PurchaseOrderDataTable({
     setSheetOpen(true)
   }
 
+  async function handleCloseRemainder(row: PurchaseOrderRow) {
+    const reason = window.prompt(`[${row.orderNo}] 미입고 잔량을 종결합니다. 발주수량·입고 이력은 그대로 남고 이후 입고는 할 수 없습니다.
+종결 사유를 입력해 주세요.`)
+    if (!reason?.trim()) return
+    const result = await closePurchaseOrderRemainder({ purchaseOrderId: row.id, reason })
+    if (!result.success) {
+      alert(result.error)
+      return
+    }
+    router.refresh()
+  }
+
   async function handleDelete(id: string) {
     if (!confirm("발주를 삭제하시겠습니까? DRAFT 상태만 삭제할 수 있습니다.")) return
     try {
@@ -109,7 +122,7 @@ export function PurchaseOrderDataTable({
   // ─── 테이블 ──────────────────────────────────────────────────────────────────
 
   const columns = useMemo(
-    () => getColumns(handleEdit, handleDelete, canMutate),
+    () => getColumns(handleEdit, handleDelete, canMutate, handleCloseRemainder),
     [canMutate] // eslint-disable-line react-hooks/exhaustive-deps
   )
 
