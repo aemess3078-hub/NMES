@@ -1,5 +1,6 @@
 "use client"
 
+import { ReasonDialog } from "@/components/common/reason-dialog"
 import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -72,14 +73,15 @@ export function StockCountDetailView({ detail }: { detail: StockCountDetail }) {
     })
   }
 
+  const [cancelOpen, setCancelOpen] = useState(false)
+  async function cancelWithReason(reason: string): Promise<string | null> {
+    const result = await cancelStockCount(detail.id, reason)
+    if (!result.success) return result.error
+    router.refresh()
+    return null
+  }
   function cancel() {
-    const reason = window.prompt("취소 사유를 입력해 주세요.")
-    if (!reason?.trim()) return
-    startTransition(async () => {
-      const result = await cancelStockCount(detail.id, reason)
-      if (!result.success) return setMessage({ kind: "error", text: result.error })
-      router.refresh()
-    })
+    setCancelOpen(true)
   }
 
   return (
@@ -185,6 +187,15 @@ export function StockCountDetailView({ detail }: { detail: StockCountDetail }) {
           </tbody>
         </table>
       </div>
+      <ReasonDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title="재고실사 취소"
+        description="취소하면 이 실사 지시서는 조정 없이 종료됩니다."
+        placeholder="취소 사유"
+        confirmLabel="실사 취소"
+        onConfirm={cancelWithReason}
+      />
     </div>
   )
 }

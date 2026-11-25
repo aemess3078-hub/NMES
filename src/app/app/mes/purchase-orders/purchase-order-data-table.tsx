@@ -1,5 +1,6 @@
 "use client"
 
+import { ReasonDialog } from "@/components/common/reason-dialog"
 import { useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -97,16 +98,16 @@ export function PurchaseOrderDataTable({
     setSheetOpen(true)
   }
 
-  async function handleCloseRemainder(row: PurchaseOrderRow) {
-    const reason = window.prompt(`[${row.orderNo}] 미입고 잔량을 종결합니다. 발주수량·입고 이력은 그대로 남고 이후 입고는 할 수 없습니다.
-종결 사유를 입력해 주세요.`)
-    if (!reason?.trim()) return
-    const result = await closePurchaseOrderRemainder({ purchaseOrderId: row.id, reason })
-    if (!result.success) {
-      alert(result.error)
-      return
-    }
+  const [closeTarget, setCloseTarget] = useState<PurchaseOrderRow | null>(null)
+  function handleCloseRemainder(row: PurchaseOrderRow) {
+    setCloseTarget(row)
+  }
+  async function confirmCloseRemainder(reason: string): Promise<string | null> {
+    if (!closeTarget) return "발주를 확인할 수 없습니다."
+    const result = await closePurchaseOrderRemainder({ purchaseOrderId: closeTarget.id, reason })
+    if (!result.success) return result.error
     router.refresh()
+    return null
   }
 
   async function handleDelete(id: string) {
@@ -236,6 +237,15 @@ export function PurchaseOrderDataTable({
         onOpenChange={setSheetOpen}
       />
 
+      <ReasonDialog
+        open={closeTarget !== null}
+        onOpenChange={(open) => { if (!open) setCloseTarget(null) }}
+        title="미납 잔량 종결"
+        description={closeTarget ? `[${closeTarget.orderNo}] 미입고 잔량을 종결합니다. 발주수량·입고 이력은 그대로 남고 이후 입고는 할 수 없으며, 되돌릴 수 없습니다.` : undefined}
+        placeholder="종결 사유 (예: 공급사 납품 종료)"
+        confirmLabel="잔량 종결"
+        onConfirm={confirmCloseRemainder}
+      />
     </div>
   )
 }

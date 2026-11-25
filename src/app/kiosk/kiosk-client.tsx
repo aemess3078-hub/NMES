@@ -125,9 +125,9 @@ export function KioskClient({ equipment: initialEquipment, kpis: initialKpis }: 
       <div className="flex items-center justify-between shrink-0">
         <div>
           <h1 className="text-[32px] font-bold tracking-tight text-white">
-            씨앤에스메디칼 — 스마트공장 현황판
+            스마트공장 현황판
           </h1>
-          <p className="text-[16px] text-slate-400 mt-0.5">SIZL-MES · LMS 실시간 모니터링</p>
+          <p className="text-[16px] text-slate-400 mt-0.5">NMES · LMS 실시간 모니터링</p>
         </div>
         <div className="text-right">
           <p className="text-[28px] font-mono font-semibold text-white tabular-nums">
@@ -254,7 +254,7 @@ export function KioskClient({ equipment: initialEquipment, kpis: initialKpis }: 
       {/* Footer */}
       <div className="shrink-0 text-center">
         <p className="text-[12px] text-slate-600">
-          SIZL-MES · 30초마다 자동 갱신 · CnS Medical 스마트공장
+          NMES · 30초마다 자동 갱신
         </p>
       </div>
     </div>

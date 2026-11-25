@@ -1,5 +1,5 @@
 export const metadata = {
-  title: "스마트공장 현황판 — CnS Medical",
+  title: "스마트공장 현황판",
 }
 
 export default function KioskLayout({ children }: { children: React.ReactNode }) {

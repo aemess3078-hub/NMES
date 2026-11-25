@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -215,19 +215,27 @@ function SupplierDialog({ target, suppliers, onClose }: { target: { itemId: stri
   const [safety, setSafety] = useState("")
   const [msg, setMsg] = useState<string | null>(null)
   const [pending, start] = useTransition()
-  const [loaded, setLoaded] = useState<string | null>(null)
-  if (target && loaded !== target.itemId) {
-    setLoaded(target.itemId)
+  const [ok, setOk] = useState<string | null>(null)
+  const targetItemId = target?.itemId ?? null
+  // 조회는 렌더 중이 아니라 효과에서 시작한다(렌더 중 서버 액션 호출은 Router 상태 갱신 경고를 만든다).
+  useEffect(() => {
+    if (!targetItemId) return
+    let cancelled = false
     setRows(null)
-    listItemSuppliers(target.itemId).then(setRows)
-  }
-  if (!target) return null
-  const run = (fn: () => Promise<{ success: boolean; error?: string }>) => {
     setMsg(null)
+    setOk(null)
+    listItemSuppliers(targetItemId).then((r) => { if (!cancelled) setRows(r) })
+    return () => { cancelled = true }
+  }, [targetItemId])
+  if (!target) return null
+  const run = (fn: () => Promise<{ success: boolean; error?: string }>, done: string) => {
+    setMsg(null)
+    setOk(null)
     start(async () => {
       const r = await fn()
       if (!r.success) return setMsg(r.error ?? "저장하지 못했습니다.")
       setRows(await listItemSuppliers(target.itemId))
+      setOk(done)
     })
   }
   return (
@@ -235,6 +243,7 @@ function SupplierDialog({ target, suppliers, onClose }: { target: { itemId: stri
       <DialogContent className="max-w-2xl">
         <DialogHeader><DialogTitle className="text-[18px]">[{target.code}] 공급처 · 안전재고</DialogTitle></DialogHeader>
         {msg && <p className="text-[14px] text-red-600" role="alert">{msg}</p>}
+        {ok && <p className="text-[14px] text-green-700" role="status">{ok}</p>}
         <table className="w-full text-[13px]"><thead><tr className="border-b text-left text-muted-foreground"><th className="py-1">공급처</th><th>기본</th><th className="text-right">조달기간</th><th className="text-right">MOQ</th><th className="text-right">배수</th><th>상태</th></tr></thead>
           <tbody>
             {(rows ?? []).map((r) => <tr key={r.id} className="border-b last:border-0"><td className="py-1">{r.supplierName}</td><td>{r.isDefault ? "기본" : ""}</td><td className="text-right">{r.leadTimeDays ?? "-"}</td><td className="text-right">{r.moq ?? "-"}</td><td className="text-right">{r.orderMultiple ?? "-"}</td><td>{r.isActive ? "사용" : "중지"}</td></tr>)}
@@ -246,11 +255,11 @@ function SupplierDialog({ target, suppliers, onClose }: { target: { itemId: stri
           <Input className="h-9" placeholder="최소발주수량" value={form.moq} onChange={(e) => setForm({ ...form, moq: e.target.value })} aria-label="최소발주수량" />
           <Input className="h-9" placeholder="발주배수" value={form.orderMultiple} onChange={(e) => setForm({ ...form, orderMultiple: e.target.value })} aria-label="발주배수" />
           <label className="flex items-center gap-2"><Checkbox checked={form.isDefault} onCheckedChange={(c) => setForm({ ...form, isDefault: c === true })} />기본 공급처</label>
-          <Button size="sm" disabled={pending || !form.supplierId} onClick={() => run(() => saveItemSupplier({ itemId: target.itemId, supplierId: form.supplierId, isDefault: form.isDefault, leadTimeDays: form.leadTimeDays, moq: form.moq, orderMultiple: form.orderMultiple }))}>공급처 저장</Button>
+          <Button size="sm" disabled={pending || !form.supplierId} onClick={() => run(() => saveItemSupplier({ itemId: target.itemId, supplierId: form.supplierId, isDefault: form.isDefault, leadTimeDays: form.leadTimeDays, moq: form.moq, orderMultiple: form.orderMultiple }), "공급처를 저장했습니다.")}>공급처 저장</Button>
         </div>
         <div className="flex items-center gap-2 text-[14px]">
           <Input className="h-9 w-[160px]" placeholder="안전재고" value={safety} onChange={(e) => setSafety(e.target.value)} aria-label="안전재고" />
-          <Button size="sm" variant="outline" disabled={pending || safety === ""} onClick={() => run(() => setItemSafetyStock(target.itemId, safety))}>안전재고 저장</Button>
+          <Button size="sm" variant="outline" disabled={pending || safety === ""} onClick={() => run(() => setItemSafetyStock(target.itemId, safety), "안전재고를 저장했습니다.")}>안전재고 저장</Button>
           <span className="text-[13px] text-muted-foreground">안전재고는 자재별로 한 번만 반영됩니다.</span>
         </div>
       </DialogContent>

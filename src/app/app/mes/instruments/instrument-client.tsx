@@ -1,5 +1,6 @@
 "use client"
 
+import { ReasonDialog } from "@/components/common/reason-dialog"
 import { AttachmentSection } from "@/components/common/attachments/attachment-section"
 import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
@@ -202,6 +203,7 @@ export function InstrumentClient({ initialRows, role }: { initialRows: Instrumen
 function DetailDialog({ detail, canWrite, onClose, onEdit, reload }: { detail: InstrumentDetail | null; canWrite: boolean; onClose: () => void; onEdit: (d: InstrumentDetail) => void; reload: (id: string) => Promise<void> }) {
   const [sched, setSched] = useState("")
   const [certOpenId, setCertOpenId] = useState<string | null>(null)
+  const [cancelCalId, setCancelCalId] = useState<string | null>(null)
   const [res, setRes] = useState({ calibratedOn: "", result: "PASS", agency: "", certificateNo: "", performedBy: "", nextDueOn: "", note: "", calibrationId: "" })
   const [reason, setReason] = useState("")
   const [err, setErr] = useState<string | null>(null)
@@ -260,7 +262,7 @@ function DetailDialog({ detail, canWrite, onClose, onEdit, reload }: { detail: I
                 <tr key={c.id} className="border-b last:border-0"><td className="py-1">{CAL_STATUS_LABEL[c.status]}</td><td>{c.scheduledOn ?? "-"}</td><td>{c.calibratedOn ?? "-"}</td><td>{c.result ? RESULT_LABEL[c.result] : "-"}</td><td>{c.agency ?? "-"}</td><td>{c.certificateNo ?? "-"}</td><td>{c.nextDueOn ?? "-"}</td>
                   <td className="whitespace-nowrap">
                     {c.status !== "CANCELLED" && <Button size="sm" variant="ghost" onClick={() => setCertOpenId(certOpenId === c.id ? null : c.id)}>{certOpenId === c.id ? "성적서 닫기" : "성적서 파일"}</Button>}
-                    {canWrite && c.status === "SCHEDULED" && <Button size="sm" variant="ghost" onClick={() => { const why = window.prompt("취소 사유"); if (why) run(() => cancelScheduledCalibration(c.id, why)) }}>취소</Button>}
+                    {canWrite && c.status === "SCHEDULED" && <Button size="sm" variant="ghost" onClick={() => setCancelCalId(c.id)}>취소</Button>}
                   </td></tr>
               ))}
             </tbody></table>
@@ -289,6 +291,20 @@ function DetailDialog({ detail, canWrite, onClose, onEdit, reload }: { detail: I
             {detail.statusHistory.map((h) => <li key={h.id}>{new Date(h.changedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} · {h.fromStatus ? STATUS_LABEL[h.fromStatus] : "(신규)"} → {STATUS_LABEL[h.toStatus]}{h.reason ? ` · ${h.reason}` : ""} · {h.changedByName ?? "-"}</li>)}
           </ul>
         </div>
+        <ReasonDialog
+          open={cancelCalId !== null}
+          onOpenChange={(open) => { if (!open) setCancelCalId(null) }}
+          title="교정 일정 취소"
+          description="취소한 일정은 이력에 남고 다시 되살릴 수 없습니다."
+          placeholder="취소 사유"
+          confirmLabel="일정 취소"
+          onConfirm={async (why) => {
+            const r = await cancelScheduledCalibration(cancelCalId as string, why)
+            if (!r.success) return r.error
+            await reload(detail.id)
+            return null
+          }}
+        />
       </DialogContent>
     </Dialog>
   )
