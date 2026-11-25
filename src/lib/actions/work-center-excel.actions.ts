@@ -4,6 +4,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { WorkCenterKind } from "@prisma/client"
 import { revalidatePath } from "next/cache"
+import { friendlyImportError } from "@/lib/excel/import-error"
 
 const MAX_ROWS = 1000
 const CODE_PATTERN = /^[가-힣A-Za-z0-9_-]{1,50}$/
@@ -253,6 +254,6 @@ export async function importValidatedWorkCenters(
     revalidatePath("/app/mes/work-centers")
     return { success: true, importedCount: recheck.validRows.length }
   } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : "작업센터 등록 중 오류가 발생했습니다." }
+    return { success: false, error: friendlyImportError(error, "작업센터 등록 중 오류가 발생했습니다.") }
   }
 }

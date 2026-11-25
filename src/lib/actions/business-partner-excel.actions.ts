@@ -3,6 +3,7 @@
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { PartnerStatus, PartnerType } from "@prisma/client"
+import { friendlyImportError } from "@/lib/excel/import-error"
 
 const MAX_ROWS = 1000
 const PARTNER_CODE_PATTERN = /^[A-Za-z0-9_-]{1,50}$/
@@ -298,6 +299,6 @@ export async function importValidatedBusinessPartners(
 
     return { success: true, importedCount: rows.length }
   } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : "거래처 등록 중 오류가 발생했습니다." }
+    return { success: false, error: friendlyImportError(error, "거래처 등록 중 오류가 발생했습니다.") }
   }
 }

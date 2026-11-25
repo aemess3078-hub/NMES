@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, getCurrentUser, requireRole } from "@/lib/auth"
-import { canAccessFullUserManagement, DEVELOPER_LOGIN_ID } from "@/lib/developer"
+import { canAccessFullUserManagement, DEVELOPER_LOGIN_ID, isDeveloperUser } from "@/lib/developer"
 import { hashPassword } from "@/lib/password"
 import {
   assertValidPopPin,
@@ -363,9 +363,14 @@ export type LoginHistoryFilter = {
 
 function buildLoginHistoryWhere(
   tenantId: string,
-  filter: Omit<LoginHistoryFilter, "page" | "pageSize">
+  filter: Omit<LoginHistoryFilter, "page" | "pageSize">,
+  viewerIsDeveloper = false,
 ): Prisma.LoginHistoryWhereInput {
   const where: Prisma.LoginHistoryWhereInput = { tenantId }
+  // S-15: 개발자 계정의 접속 기록(로그인 ID·IP·기기)은 개발자 본인에게만 보인다. 서버 응답에서 제외한다(목록·합계·검색·엑셀 모두).
+  if (!viewerIsDeveloper) {
+    where.AND = [{ loginId: { not: DEVELOPER_LOGIN_ID } }, { NOT: { profile: { userCredential: { loginId: DEVELOPER_LOGIN_ID } } } }]
+  }
 
   if (filter.event === "SUCCESS") where.eventType = "LOGIN_SUCCESS"
   else if (filter.event === "FAIL") where.eventType = "LOGIN_FAIL"
@@ -426,11 +431,11 @@ export async function getLoginHistory(
   filter: LoginHistoryFilter = {}
 ): Promise<PaginatedResult<LoginHistoryRow>> {
   const tenantId = await getTenantId()
-  await requireFullUserManagementAccess()
+  const viewer = await requireFullUserManagementAccess()
 
   const page = Math.max(1, filter.page ?? 1)
   const pageSize = filter.pageSize && [20, 50, 100].includes(filter.pageSize) ? filter.pageSize : 20
-  const where = buildLoginHistoryWhere(tenantId, filter)
+  const where = buildLoginHistoryWhere(tenantId, filter, isDeveloperUser(viewer))
 
   const include = {
     profile: {
@@ -460,9 +465,9 @@ export async function getLoginHistoryExport(
   filter: Omit<LoginHistoryFilter, "page" | "pageSize">
 ): Promise<LoginHistoryRow[]> {
   const tenantId = await getTenantId()
-  await requireFullUserManagementAccess()
+  const viewer = await requireFullUserManagementAccess()
 
-  const where = buildLoginHistoryWhere(tenantId, filter)
+  const where = buildLoginHistoryWhere(tenantId, filter, isDeveloperUser(viewer))
 
   const rows = await prisma.loginHistory.findMany({
     where,
@@ -658,8 +663,17 @@ const AUDIT_LOG_SELECT = {
   actedAt: true,
   beforeData: true,
   afterData: true,
-  actor: { select: { name: true } },
+  actor: { select: { name: true, userCredential: { select: { loginId: true } } } },
 } as const
+
+/** S-15: 개발자 계정이 수행한 로그의 행위자 이름·접속 IP·기기 정보는 개발자 본인 외에는 서버 응답에서 지운다(로그 자체와 변경 내용은 유지). */
+function maskDeveloperActors<T extends { actorLabel: string | null; ipAddress: string | null; userAgent: string | null; actor: { name: string; userCredential: { loginId: string } | null } | null }>(rows: T[], viewerIsDeveloper: boolean): T[] {
+  if (viewerIsDeveloper) return rows
+  return rows.map((r) => {
+    const isDev = r.actor?.userCredential?.loginId === DEVELOPER_LOGIN_ID || r.actorLabel === DEVELOPER_LOGIN_ID
+    return isDev ? { ...r, actor: { name: "시스템 관리", userCredential: null }, actorLabel: "시스템 관리", ipAddress: null, userAgent: null } : r
+  })
+}
 
 // 감사로그 데이터에 포함된 내부 ID(siteId, itemId 등)를 사람이 읽을 수 있는 이름/코드로 바꾸기 위한 일괄 조회.
 // 모델별 findMany 1회씩만 수행한다(N+1 없음). 한 번에 최대 100건(엑셀은 최대 10,000건)의 로그가 대상이다.
@@ -869,7 +883,7 @@ export async function getAuditLogs(
     }),
   ])
 
-  const rows = await enrichAuditLogRows(rawRows, tenantId)
+  const rows = await enrichAuditLogRows(maskDeveloperActors(rawRows, isDeveloperUser(user)), tenantId)
   return { rows, total, page, pageSize }
 }
 
@@ -888,7 +902,7 @@ export async function getAuditLogsExport(
     take: 10000,
   })
 
-  return enrichAuditLogRows(rawRows, tenantId)
+  return enrichAuditLogRows(maskDeveloperActors(rawRows, isDeveloperUser(user)), tenantId)
 }
 
 // ─── 재활성화 ─────────────────────────────────────────────────────────────────

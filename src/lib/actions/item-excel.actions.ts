@@ -3,6 +3,7 @@
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { UOM } from "@prisma/client"
+import { friendlyImportError } from "@/lib/excel/import-error"
 
 // ─── 상수 ─────────────────────────────────────────────────────────────────────
 
@@ -286,6 +287,6 @@ export async function importValidatedItems(
 
     return { success: true, importedCount: rows.length }
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "등록 중 오류가 발생했습니다." }
+    return { success: false, error: friendlyImportError(e, "등록 중 오류가 발생했습니다.") }
   }
 }

@@ -4,6 +4,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { RoutingStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
+import { friendlyImportError } from "@/lib/excel/import-error"
 
 const MAX_ROWS = 1000
 
@@ -433,7 +434,7 @@ export async function importValidatedRoutings(
     revalidatePath("/app/mes/routing")
     return { success: true, importedRoutingCount: groups.length, importedOperationCount }
   } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : "라우팅 등록 중 오류가 발생했습니다." }
+    return { success: false, error: friendlyImportError(error, "라우팅 등록 중 오류가 발생했습니다.") }
   }
 }
 
