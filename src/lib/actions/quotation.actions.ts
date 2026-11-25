@@ -96,6 +96,7 @@ export async function getItemPriceForCustomer(
   itemId: string,
   customerId: string
 ): Promise<number | null> {
+  await requireResourceReadAccess("QUOTATION")
   const result = await prisma.itemPrice.findFirst({
     where: {
       itemId,

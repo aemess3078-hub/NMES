@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { revalidatePath } from "next/cache"
 import type { Token, ContextKey } from "@/lib/types/numbering-rule"
 import { isMissingDbObjectError } from "@/lib/db/prisma-error"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 import { getCurrentUser, type CurrentUser } from "@/lib/auth"
 import { canManageNumberingRules } from "@/lib/developer"
 import { recordAuditLog } from "@/lib/audit-log"
@@ -122,6 +122,7 @@ export async function getRuleContextTokens(
   tenantId: string,
   type: "LOT" | "SERIAL"
 ): Promise<Array<{ key: ContextKey; fallback?: string; codeGroupCode?: string }>> {
+  await requireLogin()
   let rule
   try {
     rule = await prisma.numberingRule.findUnique({
@@ -144,6 +145,7 @@ export async function getContextCodeOptions(
   tenantId: string,
   type: "LOT" | "SERIAL"
 ): Promise<Record<string, { code: string; name: string }[]>> {
+  await requireLogin()
   let rule
   try {
     rule = await prisma.numberingRule.findUnique({

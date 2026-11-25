@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/db/prisma"
 import { generateMaterialReceiptLotNoRuleAware } from "@/lib/lot-numbering/rule-aware"
 import { revalidatePath } from "next/cache"
-import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -135,6 +135,7 @@ export async function updateLotStatus(id: string, status: string) {
 // ─── LOT 번호 자동 생성 ───────────────────────────────────────────────────────
 
 export async function generateLotNo(itemId: string, tenantId: string): Promise<string> {
+  await requireLogin()
   const item = await prisma.item.findUnique({
     where: { id: itemId },
     select: {

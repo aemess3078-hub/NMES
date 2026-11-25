@@ -19,7 +19,7 @@ import { requireRole, getTenantId } from "@/lib/auth"
 import { checkDefectCodeReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
 import { type CreateMeasurementInput } from "./inspection-measurement.helpers"
 import { assertInspectionHistoryMutable, validateInspectionMutationContext } from "./quality-inspection-integrity.helpers"
-import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { recordAuditLog } from "@/lib/audit-log"
 import { assertNoAttachmentsForEntity } from "./attachment.actions"
 
@@ -392,6 +392,7 @@ export type DefectCodeDeleteCandidate = {
 
 /** 선택한 불량코드들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckDefectCodesForDelete(ids: string[]): Promise<DefectCodeDeleteCandidate[]> {
+  await requireLogin()
   await requireBulkDeletePermission()
   const tenantId = await getTenantId()
   if (ids.length === 0) return []
@@ -921,6 +922,7 @@ export async function getInspectionSpecByOperation(
   routingOperationId: string,
   tenantId: string
 ): Promise<InspectionSpecWithItems | null> {
+  await requireResourceReadAccess("QUALITY_INSPECTION")
   const spec = await getInspectionSpecRecord(routingOperationId, tenantId)
   return spec ? serializeInspectionSpec(spec) : null
 }

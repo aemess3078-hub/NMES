@@ -11,7 +11,7 @@ import {
   type CostHistoryItem,
   type CostResult,
 } from "@/lib/services/costing.service"
-import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 
 export async function getItemsForCosting() {
   await requireResourceReadAccess("COSTING")
@@ -28,6 +28,7 @@ export async function getItemsForCosting() {
 }
 
 export async function getBomsForItem(itemId: string) {
+  await requireLogin()
   return prisma.bOM.findMany({
     where: { itemId },
     select: { id: true, version: true, status: true, isDefault: true },

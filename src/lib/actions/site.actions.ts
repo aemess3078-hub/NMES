@@ -4,7 +4,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { SiteType } from "@prisma/client"
 import { revalidatePath } from "next/cache"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 export type SiteWithLocations = {
   id: string
@@ -52,6 +52,7 @@ export async function getSitesSimple() {
 }
 
 export async function getSiteWithLocations(siteId: string): Promise<SiteWithLocations | null> {
+  await requireLogin()
   const tenantId = await getTenantId()
   return prisma.site.findFirst({
     where: { id: siteId, tenantId },

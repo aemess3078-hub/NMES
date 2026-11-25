@@ -226,6 +226,13 @@ export function canReadResourceSnapshot(snapshot: PermissionSnapshot | null, res
   return hasResourcePermission(snapshot, resource, "READ")
 }
 
+/** 로그인만 확인한다(목록·드롭다운 로더용). 세션이 없으면 UNAUTHORIZED. */
+export async function requireLogin(user?: CurrentUser | null): Promise<CurrentUser> {
+  const current = user ?? (await getCurrentUser())
+  if (!current) throw new Error("UNAUTHORIZED")
+  return current
+}
+
 export async function requireResourceReadAccess(
   resource: string,
   user?: CurrentUser | null,

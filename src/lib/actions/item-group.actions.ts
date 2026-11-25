@@ -5,7 +5,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { Prisma } from "@prisma/client"
 import { checkItemGroupReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 export type ItemGroupWithDetails = Prisma.ItemGroupGetPayload<{
   include: {
@@ -152,6 +152,7 @@ export type ItemGroupDeleteCandidate = {
 
 /** 선택한 품목군들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckItemGroupsForDelete(ids: string[]): Promise<ItemGroupDeleteCandidate[]> {
+  await requireLogin()
   await requireBulkDeletePermission()
   const tenantId = await getTenantId()
   if (ids.length === 0) return []

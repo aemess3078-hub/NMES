@@ -6,7 +6,7 @@ import { requireRole } from "@/lib/auth"
 import { Prisma, SalesOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { getErrorMessage } from "@/lib/utils"
-import { hasResourcePermission, getCurrentPermissionSnapshot, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { getCurrentPermissionSnapshot, hasResourcePermission, requireLogin, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { buildAuditChanges, recordAuditLog, summarizeAuditItems } from "@/lib/audit-log"
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
 import { getSalesOrderProgressForTenant } from "@/lib/sales-order-progress.server"
@@ -115,6 +115,7 @@ export async function getItemsForSales(tenantId: string) {
 // ─── Business Logic ───────────────────────────────────────────────────────────
 
 export async function generateSalesOrderNo(tenantId: string): Promise<string> {
+  await requireLogin()
   const { year } = kstDateParts()
   const prefix = `SO-${year}-`
   const last = await prisma.salesOrder.findFirst({
@@ -424,6 +425,7 @@ export async function checkInventoryForSalesOrder(
   salesOrderId: string,
   tenantId: string
 ): Promise<ItemStockStatus[]> {
+  await requireResourceReadAccess("SALES_ORDER")
   const order = await prisma.salesOrder.findUniqueOrThrow({
     where: { id: salesOrderId },
     include: {
@@ -508,6 +510,7 @@ export async function getSalesOrderFulfillmentStatus(
   tenantId: string,
   includeNonConfirmed: boolean
 ): Promise<FulfillmentRow[]> {
+  await requireResourceReadAccess("SALES_ORDER")
   const statusFilter: SalesOrderStatus[] = [
     "CONFIRMED",
     "IN_PRODUCTION",

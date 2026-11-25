@@ -1,6 +1,6 @@
 "use server"
 
-import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { WipMovementType, WorkOrderStatus } from "@prisma/client"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId } from "@/lib/auth"
@@ -307,6 +307,7 @@ export async function getProductionProgressFilterOptions(): Promise<ProductionPr
 export async function getDailyProductionTrend(
   filter?: ProductionProgressFilter
 ): Promise<DailyProductionTrendPoint[]> {
+  await requireLogin()
   assertNewMesBrand()
   const tenantId = await getTenantId()
   const { from, to, fromUtc, toExclusiveUtc } = validateDailyTrendRange(filter ?? {})

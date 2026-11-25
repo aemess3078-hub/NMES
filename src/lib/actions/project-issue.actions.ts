@@ -156,6 +156,7 @@ export async function getProjectIssueList(): Promise<ProjectIssueRow[]> {
 
 // 프로젝트 진행현황 상세 Sheet의 "이슈" 탭 — 특정 ProjectOrder로 범위를 좁힌 목록.
 export async function getProjectIssuesByProjectOrder(projectOrderId: string): Promise<ProjectIssueRow[]> {
+  await requireResourceReadAccess("PROJECT_ISSUE")
   const tenantId = await getTenantId()
   await assertProjectOrderOwned(tenantId, projectOrderId)
   const rows = await prisma.projectIssue.findMany({
@@ -244,6 +245,7 @@ export async function getProjectIssueDetail(id: string): Promise<ProjectIssueDet
 // 등록 Dialog의 프로젝트 선택지 — 완료/취소된 프로젝트는 신규 이슈 등록이 서버에서
 // 차단되므로(§10) 애초에 선택지에서 제외해 불필요한 오류를 줄인다.
 export async function getProjectIssueProjectOptions() {
+  await requireResourceReadAccess("PROJECT_ISSUE")
   const tenantId = await getTenantId()
   const orders = await prisma.projectOrder.findMany({
     where: { tenantId, status: { notIn: ["COMPLETED", "CANCELLED"] } },
@@ -259,6 +261,7 @@ export async function getProjectIssueProjectOptions() {
 }
 
 export async function getProjectIssueAssignableUsers() {
+  await requireResourceReadAccess("PROJECT_ISSUE")
   const tenantId = await getTenantId()
   const users = await prisma.tenantUser.findMany({
     where: { tenantId, isActive: true },

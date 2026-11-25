@@ -7,7 +7,7 @@ import { requireRole, getTenantId } from "@/lib/auth"
 import { completeReworkInTx } from "@/lib/actions/rework-return.helpers"
 import { startOperation } from "@/lib/actions/pop.actions"
 import { assertDirectOperationStatusRequestAllowed } from "@/lib/operation-status-integrity"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -77,6 +77,7 @@ export type ReworkRow = {
 export async function getOperationProgressList(
   tenantId: string
 ): Promise<OperationProgressRow[]> {
+  await requireLogin()
   const operations = await prisma.workOrderOperation.findMany({
     where: {
       workOrder: {

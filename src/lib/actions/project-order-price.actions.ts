@@ -246,6 +246,7 @@ export type ProjectOrderForPricingOption = {
 }
 
 export async function getProjectOrdersAvailableForPricing(): Promise<ProjectOrderForPricingOption[]> {
+  await requireResourceReadAccess("PROJECT_PRICE")
   const tenantId = await getTenantId()
   const orders = await prisma.projectOrder.findMany({
     where: { tenantId, itemId: { not: null }, price: null },
@@ -291,6 +292,7 @@ async function listEligibleQuotations(tenantId: string, customerId: string, item
 export async function getQuotationCandidatesForProjectOrder(
   projectOrderId: string
 ): Promise<Awaited<ReturnType<typeof listEligibleQuotations>>> {
+  await requireResourceReadAccess("PROJECT_PRICE")
   const tenantId = await getTenantId()
   const projectOrder = await prisma.projectOrder.findFirst({
     where: { id: projectOrderId, tenantId },
@@ -330,6 +332,7 @@ export type ProjectOrderPricingSuggestion = {
 export async function getProjectOrderPricingSuggestion(
   projectOrderId: string
 ): Promise<ProjectOrderPricingSuggestion> {
+  await requireResourceReadAccess("PROJECT_PRICE")
   const tenantId = await getTenantId()
   const projectOrder = await prisma.projectOrder.findFirst({
     where: { id: projectOrderId, tenantId },

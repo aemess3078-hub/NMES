@@ -145,6 +145,7 @@ export type ProjectStageDetailHeader = {
 export async function getProjectStageDetail(
   projectOrderId: string
 ): Promise<{ projectOrder: ProjectStageDetailHeader; stages: ProjectStageRow[] }> {
+  await requireResourceReadAccess("PROJECT_STAGE")
   const tenantId = await getTenantId()
   const projectOrder = await prisma.projectOrder.findFirst({
     where: { id: projectOrderId, tenantId },
@@ -187,6 +188,7 @@ export async function getProjectStageDetail(
 // 라우팅 선택지 — 기존 work-order.actions.ts의 getRoutingsForItem을 그대로 재사용한다
 // (ACTIVE 상태만, ITEM_SPECIFIC + COMMON, isDefault 플래그 포함) — 중복 구현하지 않음.
 export async function getProjectStageRoutingOptions(projectOrderId: string) {
+  await requireResourceReadAccess("PROJECT_STAGE")
   const tenantId = await getTenantId()
   const projectOrder = await assertProjectOrderOwned(tenantId, projectOrderId)
   if (!projectOrder.itemId) return []

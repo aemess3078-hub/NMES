@@ -5,7 +5,7 @@ import { WipUnitStatus, WipHoldStatus, WipMovementType } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { requireRole, getTenantId } from "@/lib/auth"
 import { getErrorMessage } from "@/lib/utils"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 // ─── 청운커팅 사업계획서 "재작업/보류관리" — 보류(ON_HOLD) 조회/등록/수정/해제/취소 ──────
 //
@@ -126,6 +126,7 @@ export async function getHoldableWipUnits(): Promise<HoldableWipRow[]> {
 export type HoldStatusFilter = "ACTIVE" | "RELEASED" | "CANCELLED" | "ALL"
 
 export async function getHolds(statusFilter: HoldStatusFilter = "ACTIVE"): Promise<WipHoldRow[]> {
+  await requireLogin()
   const tenantId = await getTenantId()
   const holds = await prisma.wipHold.findMany({
     where: {

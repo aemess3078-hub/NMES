@@ -124,6 +124,7 @@ export async function getItemCurrentStock(
   itemId: string,
   tenantId: string
 ): Promise<{ qtyOnHand: number; qtyAvailable: number }> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const balances = await prisma.inventoryBalance.findMany({
     where: { itemId, tenantId },
   })
@@ -137,6 +138,7 @@ export async function getItemPrice(
   itemId: string,
   partnerId: string
 ) {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   return prisma.itemPrice.findFirst({
     where: {
       tenantId,

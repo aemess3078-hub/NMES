@@ -5,7 +5,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { EquipmentStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { checkMoldReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 const REVALIDATE_PATH = "/app/mes/master/molds"
 
@@ -228,6 +228,7 @@ export type MoldDeleteCandidate = {
 
 /** 선택한 금형/치공구들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckMoldsForDelete(ids: string[]): Promise<MoldDeleteCandidate[]> {
+  await requireLogin()
   await requireBulkDeletePermission()
   const tenantId = await getTenantId()
   if (ids.length === 0) return []

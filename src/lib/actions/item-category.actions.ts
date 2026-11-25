@@ -5,7 +5,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { Prisma, ItemType } from "@prisma/client"
 import { checkItemCategoryReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 export type ItemCategoryWithCounts = Prisma.ItemCategoryGetPayload<{
   include: { _count: { select: { items: true; itemGroups: true } } }
@@ -142,6 +142,7 @@ export type ItemCategoryDeleteCandidate = {
 
 /** 선택한 품목분류들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckItemCategoriesForDelete(ids: string[]): Promise<ItemCategoryDeleteCandidate[]> {
+  await requireLogin()
   await requireBulkDeletePermission()
   const tenantId = await getTenantId()
   if (ids.length === 0) return []

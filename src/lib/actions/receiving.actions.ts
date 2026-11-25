@@ -7,7 +7,7 @@ import { computeNextMaterialReceiptLotNo } from "@/lib/lot-numbering/lot-reserva
 import type { CnsItemRuleContext } from "@/lib/lot-numbering/lot-rule-resolver"
 import { Prisma, ReceivingInspectionResult } from "@prisma/client"
 import { revalidatePath } from "next/cache"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 import { lockPurchaseOrderItemsForUpdate } from "@/lib/quantity-concurrency"
 import { recordAuditLog } from "@/lib/audit-log"
 import { BUSINESS_NUMBER_MAX_ATTEMPTS, isUniqueConstraintError } from "@/lib/business-numbering"
@@ -44,6 +44,7 @@ export type CreateReceivingInspectionInput = {
 
 /** 특정 사이트에 속한 창고 목록 조회 (다이얼로그 창고 선택용) */
 export async function getWarehousesForSite(siteId: string) {
+  await requireLogin()
   const tenantId = await getTenantId()
   return prisma.warehouse.findMany({
     where: { siteId, tenantId },

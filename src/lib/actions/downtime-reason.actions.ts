@@ -4,7 +4,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { revalidatePath } from "next/cache"
 import { checkDowntimeReasonReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 const GROUP_CODE = "DOWNTIME_REASON"
 const REVALIDATE  = "/app/mes/master/downtime-reasons"
@@ -162,6 +162,7 @@ export type DowntimeReasonDeleteCandidate = {
 
 /** 선택한 비가동사유들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckDowntimeReasonsForDelete(ids: string[]): Promise<DowntimeReasonDeleteCandidate[]> {
+  await requireLogin()
   await requireBulkDeletePermission()
   const tenantId = await getTenantId()
   if (ids.length === 0) return []

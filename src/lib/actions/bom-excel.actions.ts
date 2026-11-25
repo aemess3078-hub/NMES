@@ -1,5 +1,6 @@
 "use server"
 
+import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { BOMStatus } from "@prisma/client"
@@ -391,6 +392,7 @@ export async function importValidatedBoms(
 }
 
 export async function getBomExportData(): Promise<BomExportRow[]> {
+  await requireResourceReadAccess("BOM")
   const tenantId = await getTenantId()
 
   const boms = await prisma.bOM.findMany({

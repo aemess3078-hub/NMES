@@ -4,7 +4,7 @@ import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { revalidatePath } from "next/cache"
 import { checkWarehouseReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 export type LocationWithSite = {
   id: string
@@ -129,6 +129,7 @@ export type LocationDeleteCandidate = {
 
 /** 선택한 로케이션(창고)들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckLocationsForDelete(ids: string[]): Promise<LocationDeleteCandidate[]> {
+  await requireLogin()
   await requireBulkDeletePermission()
   const tenantId = await getTenantId()
   if (ids.length === 0) return []

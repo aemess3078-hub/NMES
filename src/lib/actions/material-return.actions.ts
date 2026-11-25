@@ -191,6 +191,7 @@ export async function getMaterialReturnDetail(id: string): Promise<MaterialRetur
 
 // 등록 Dialog: 사업장 선택지 — 반품 건 전체를 한 사업장으로 고정하기 위해 최우선으로 선택한다.
 export async function getMaterialReturnSites() {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   return prisma.site.findMany({
     where: { tenantId },
@@ -201,6 +202,7 @@ export async function getMaterialReturnSites() {
 
 // 등록 Dialog: 공급사 선택지 (SUPPLIER/BOTH)
 export async function getMaterialReturnSuppliers() {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   const partners = await prisma.businessPartner.findMany({
     where: { tenantId, partnerType: { in: ["SUPPLIER", "BOTH"] }, status: "ACTIVE" },
@@ -212,6 +214,7 @@ export async function getMaterialReturnSuppliers() {
 
 // 등록 Dialog: 선택된 사업장·공급사의 발주 목록 (선택 사항 — PO 연결 없이도 반품 가능)
 export async function getMaterialReturnPurchaseOrders(supplierId: string, siteId: string) {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   const orders = await prisma.purchaseOrder.findMany({
     where: { tenantId, supplierId, siteId },
@@ -235,6 +238,7 @@ export type MaterialReturnPoItemOption = {
 }
 
 export async function getMaterialReturnPoItems(purchaseOrderId: string): Promise<MaterialReturnPoItemOption[]> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   const po = await prisma.purchaseOrder.findFirst({ where: { id: purchaseOrderId, tenantId }, select: { id: true } })
   if (!po) throw new Error("발주를 찾을 수 없습니다.")
@@ -271,6 +275,7 @@ export async function getMaterialReturnPoItems(purchaseOrderId: string): Promise
 
 // 등록 Dialog: PO 미연결 직접 반품용 품목 선택지 (원자재/반제품/소모품)
 export async function getMaterialReturnItemOptions() {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   return prisma.item.findMany({
     where: { tenantId, status: "ACTIVE", itemType: { in: ["RAW_MATERIAL", "SEMI_FINISHED", "CONSUMABLE"] } },
@@ -290,6 +295,7 @@ export type MaterialReturnStockOption = {
 }
 
 export async function getMaterialReturnItemStock(itemId: string, siteId: string): Promise<MaterialReturnStockOption[]> {
+  await requireResourceReadAccess("PURCHASE_ORDER")
   const tenantId = await getTenantId()
   const balances = await prisma.inventoryBalance.findMany({
     where: { tenantId, itemId, siteId, qtyAvailable: { gt: 0 } },

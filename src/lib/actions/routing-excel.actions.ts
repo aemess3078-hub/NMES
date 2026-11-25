@@ -1,5 +1,6 @@
 "use server"
 
+import { requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { RoutingStatus } from "@prisma/client"
@@ -439,6 +440,7 @@ export async function importValidatedRoutings(
 }
 
 export async function getRoutingExportData(): Promise<RoutingExportRow[]> {
+  await requireResourceReadAccess("ROUTING")
   const tenantId = await getTenantId()
 
   const routings = await prisma.routing.findMany({

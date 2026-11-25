@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { EquipmentType, EquipmentStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
-import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -51,6 +51,7 @@ export async function getSitesForEquipment() {
 }
 
 export async function getWorkCentersForEquipment(siteId?: string) {
+  await requireLogin()
   const tenantId = await getTenantId()
   return prisma.workCenter.findMany({
     where: { site: { tenantId }, ...(siteId ? { siteId } : {}) },

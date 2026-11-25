@@ -19,7 +19,7 @@ import {
   formatProductionPlanQuantity,
   summarizeProductionPlanItemAllocation,
 } from "@/lib/production-plan-workorder-integrity"
-import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { requireLogin, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import {
   lockProductionPlanItemsForUpdate,
   lockWorkOrderForUpdate,
@@ -515,6 +515,7 @@ export async function getItemsForWorkOrder() {
 }
 
 export async function getBomsForItem(itemId: string) {
+  await requireLogin()
   return prisma.bOM.findMany({
     where: { itemId, status: "ACTIVE" },
     select: { id: true, version: true, isDefault: true },
@@ -525,6 +526,7 @@ export async function getBomsForItem(itemId: string) {
 // 범용(COMMON) + 품목전용(ITEM_SPECIFIC) 라우팅을 함께 조회한다. 작업지시 화면은 공정 자동 채움을
 // 위해 operations까지 필요해 routing.actions.ts의 getAvailableRoutingsForItem(요약본)과 별도로 둔다.
 export async function getRoutingsForItem(itemId: string) {
+  await requireLogin()
   const tenantId = await getTenantId()
   const operationsInclude = {
     orderBy: { seq: "asc" as const },
@@ -795,6 +797,7 @@ async function validateWorkOrderOperationAssignments(
 // ─── Business Logic ───────────────────────────────────────────────────────────
 
 export async function generateOrderNo(tenantId: string): Promise<string> {
+  await requireLogin()
   return nextWorkOrderNo(prisma, tenantId)
 }
 
