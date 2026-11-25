@@ -350,7 +350,7 @@ export function WorkOrderDataTable({
         columns={columns}
         data={tabData}
         searchableColumns={[
-          { id: "workOrderInfo" as keyof WorkOrderWithDetails, title: "작업지시/제조번호" },
+          { id: "workOrderInfo" as keyof WorkOrderWithDetails, title: "작업지시/제조번호/공정명" },
           { id: "itemName" as keyof WorkOrderWithDetails, title: "품목명" },
         ]}
         filterableColumns={filterableColumns}

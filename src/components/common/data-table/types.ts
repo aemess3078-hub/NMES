@@ -24,5 +24,7 @@ declare module "@tanstack/react-table" {
     align?: "left" | "right" | "center"
     width?: number
     minWidth?: number
+    /** 화면에는 보이지 않고 검색(통합 검색)에만 쓰는 컬럼 */
+    hidden?: boolean
   }
 }

@@ -73,6 +73,15 @@ export function getColumns(callbacks: {
       ),
     },
     {
+      // 구성품(원자재) 코드·이름으로 BOM 을 찾는다. 화면에는 보이지 않고 검색에만 쓴다.
+      id: "componentSearch",
+      accessorFn: (row) => row.bomItems.map((bi) => `${bi.componentItem.code} ${bi.componentItem.name}`).join(" "),
+      header: "",
+      cell: () => null,
+      enableHiding: false,
+      meta: { hidden: true },
+    },
+    {
       id: "bomItemCount",
       accessorFn: (row) => row.bomItems.length,
       header: "자재 수",

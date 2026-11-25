@@ -96,8 +96,14 @@ export function DataTable<TData, TValue>({
   clearSelectionSignal,
 }: DataTableProps<TData, TValue>) {
   const [internalExpanded, setInternalExpanded] = React.useState<ExpandedState>({})
-  const [columnVisibility, setColumnVisibility] =
-    React.useState<VisibilityState>({})
+  // meta.hidden 컬럼은 화면에 표시하지 않고 검색에만 쓴다(예: BOM 구성품 검색, 작업지시 공정명 검색).
+  const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(() =>
+    Object.fromEntries(
+      columns
+        .filter((column) => (column.meta as { hidden?: boolean } | undefined)?.hidden)
+        .map((column) => [((column as { id?: string; accessorKey?: string }).id ?? (column as { accessorKey?: string }).accessorKey) as string, false]),
+    ),
+  )
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     []
   )

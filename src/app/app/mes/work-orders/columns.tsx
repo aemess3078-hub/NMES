@@ -151,7 +151,7 @@ export function getColumns({ onEdit, onDelete, onRelease, canMutate }: GetColumn
       // 작업지시번호 + 제조번호 통합 컬럼.
       // 검색(searchableColumns)은 이 accessorFn이 반환하는 결합 문자열을 그대로 사용한다.
       id: "workOrderInfo",
-      accessorFn: (row) => `${row.orderNo} ${row.manufacturingNo ?? ""}`.trim(),
+      accessorFn: (row) => `${row.orderNo} ${row.manufacturingNo ?? ""} ${row.operations.map((op) => op.routingOperation.name).join(" ")}`.trim(),
       // 헤더에 보이는 값(orderNo, 동률이면 manufacturingNo) 그대로 정렬한다.
       // "WO-2026-10"이 "WO-2026-2"보다 앞에 오는 lexical 정렬 오류를 막기 위해
       // numeric:true natural compare를 사용한다.

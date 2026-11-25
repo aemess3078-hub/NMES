@@ -145,7 +145,10 @@ export function BomDataTable({
       <DataTable
         columns={columns}
         data={boms}
-        searchableColumns={[{ id: "itemName" as keyof BOMWithDetails, title: "품목명" }]}
+        searchableColumns={[
+          { id: "itemName" as keyof BOMWithDetails, title: "품목명" },
+          { id: "componentSearch" as keyof BOMWithDetails, title: "구성품(원자재)" },
+        ]}
         filterableColumns={[
           {
             id: "itemType" as keyof BOMWithDetails,
