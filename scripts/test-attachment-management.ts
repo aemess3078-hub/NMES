@@ -287,8 +287,10 @@ type FixtureTenant = {
 
 function dbRefGuard() {
   const databaseUrl = process.env.DATABASE_URL ?? ""
-  if (!databaseUrl.includes("exampleprojectref0001")) {
-    throw new Error("test:attachment-management actual DB checks require Cheongun Supabase DATABASE_URL (exampleprojectref0001).")
+  // Phase 6: 원격(청운 Supabase) → 로컬 *_test DB 전용
+  const { evaluateLocalTestDb } = require("./helpers/local-test-db-guard") as typeof import("./helpers/local-test-db-guard")
+  if (!evaluateLocalTestDb(process.env).ok) {
+    throw new Error("test:attachment-management actual DB checks require a local *_test DATABASE_URL (remote targets are refused).")
   }
   if (databaseUrl.includes("exampleprojectref0002")) {
     throw new Error("CNS Supabase project ref detected in DATABASE_URL; aborting F20 attachment test.")

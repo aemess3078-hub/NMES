@@ -48,11 +48,14 @@ const included = []
 const separated = []
 for (const e of entries) {
   if (e.name === "test:regression:local") continue // 러너 자신
-  if (/browser-smoke/.test(e.name)) { separated.push({ ...e, reason: "browser smoke (remote-environment dependent)" }); continue }
+  // 브라우저 스모크는 실행 중인 로컬 서버가 필요하므로 이 러너 대신 test:browser-smoke:local 이 담당한다.
+  if (/browser-smoke/.test(e.name)) { separated.push({ ...e, reason: "browser smoke — run by scripts/db/run-browser-smoke-local.js (needs a local server)" }); continue }
   if (e.name === "check:auth-env") { e.special = "auth-env"; included.push(e); continue }
   if (e.file && fs.existsSync(path.join(root, e.file))) {
     const source = fs.readFileSync(path.join(root, e.file), "utf8")
-    if (REF_PATTERN.test(source) && !REF_ALLOWLIST.has(e.file)) {
+    // Phase 6: 고객 ref 문자열이 "거부 대상 상수/단위 입력"으로만 남고 로컬 *_test 가드로 실행되는 파일은 분리하지 않는다.
+    const localGuarded = /evaluateLocalTestDb\(|assertLocalTestDb(OrExit)?\(/.test(source) || /^(test-backup-management)\.ts$/.test(path.basename(e.file))
+    if (REF_PATTERN.test(source) && !REF_ALLOWLIST.has(e.file) && !localGuarded) {
       separated.push({ ...e, reason: "customer Supabase project ref hard-coded in source" })
       continue
     }

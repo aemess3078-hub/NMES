@@ -133,20 +133,26 @@ function runProductionCalculationAssertions() {
 }
 
 function runDbTargetGuardAssertions() {
+  // Phase 6: 원격 Supabase 대상 → 로컬 *_test DB 전용 가드로 전환(차단 범위는 오히려 넓어짐)
+  const localUrl = "postgresql://u:secret@127.0.0.1:54329/nmes_v2_guard_test?schema=public"
   const cheongunUrl = "postgresql://postgres.exampleprojectref0001:secret@example.supabase.co/postgres"
   const cnsUrl = "postgresql://postgres.exampleprojectref0002:secret@example.supabase.co/postgres"
   const otherUrl = "postgresql://postgres.otherprojectref:secret@example.supabase.co/postgres"
+  const localNonTestUrl = "postgresql://u:secret@127.0.0.1:5432/postgres"
 
-  validateDbTarget(cheongunUrl, undefined)
-  assert(true, "DB guard: DATABASE_URL=청운, DIRECT_URL 없음은 통과")
+  validateDbTarget(localUrl, undefined)
+  assert(true, "DB guard: DATABASE_URL=로컬 *_test, DIRECT_URL 없음은 통과")
 
-  validateDbTarget(cheongunUrl, cheongunUrl)
-  assert(true, "DB guard: DATABASE_URL=청운, DIRECT_URL=청운은 통과")
+  validateDbTarget(localUrl, localUrl)
+  assert(true, "DB guard: DATABASE_URL=로컬 *_test, DIRECT_URL=동일은 통과")
 
-  assertThrows(() => validateDbTarget(cnsUrl, cheongunUrl), "CNS Supabase DATABASE_URL", "DB guard: DATABASE_URL=CNS, DIRECT_URL=청운은 차단")
-  assertThrows(() => validateDbTarget(otherUrl, cheongunUrl), "DATABASE_URL must point to Cheongun", "DB guard: DATABASE_URL=기타, DIRECT_URL=청운은 차단")
-  assertThrows(() => validateDbTarget(cheongunUrl, cnsUrl), "CNS Supabase DIRECT_URL", "DB guard: DATABASE_URL=청운, DIRECT_URL=CNS는 차단")
-  assertThrows(() => validateDbTarget(undefined, cheongunUrl), "requires DATABASE_URL", "DB guard: DATABASE_URL 없음, DIRECT_URL=청운은 차단")
+  assertThrows(() => validateDbTarget(cnsUrl, localUrl), "CNS Supabase DATABASE_URL", "DB guard: DATABASE_URL=CNS, DIRECT_URL=로컬은 차단")
+  assertThrows(() => validateDbTarget(otherUrl, localUrl), "must point to a local *_test database", "DB guard: DATABASE_URL=기타 원격, DIRECT_URL=로컬은 차단")
+  assertThrows(() => validateDbTarget(cheongunUrl, localUrl), "must point to a local *_test database", "DB guard: DATABASE_URL=청운 원격은 더 이상 허용하지 않음(차단)")
+  assertThrows(() => validateDbTarget(localNonTestUrl, undefined), "must point to a local *_test database", "DB guard: 로컬이라도 *_test 가 아닌 DB(5432/postgres)는 차단")
+  assertThrows(() => validateDbTarget(localUrl, cnsUrl), "CNS Supabase DIRECT_URL", "DB guard: DATABASE_URL=로컬, DIRECT_URL=CNS는 차단")
+  assertThrows(() => validateDbTarget(localUrl, otherUrl), "must point to a local *_test database", "DB guard: DIRECT_URL 이 원격이면 차단")
+  assertThrows(() => validateDbTarget(undefined, localUrl), "requires DATABASE_URL", "DB guard: DATABASE_URL 없음, DIRECT_URL=로컬은 차단")
 }
 
 function runSourceAssertions() {
@@ -184,12 +190,12 @@ function runSourceAssertions() {
   }
   assert(!productionService.includes("ProjectStage") && !productionService.includes("computeStageSummary"), "Production progress service가 ProjectStage 단계 완료율을 참조하지 않음")
 
-  assert(f23BrowserSmoke.includes('const REQUIRED_CHEONGUN_REF = "exampleprojectref0001"'), "F23 browser smoke가 청운 Supabase ref를 명시함")
+  assert(f23BrowserSmoke.includes("evaluateLocalTestDb") && f23BrowserSmoke.includes("NMES_TEST_DB_CONFIRM"), "F23 browser smoke가 로컬 *_test DB 가드(확인 변수 포함)를 사용함")
   assert(f23BrowserSmoke.includes('const FORBIDDEN_CNS_REF = "exampleprojectref0002"'), "F23 browser smoke가 CNS Supabase ref를 명시 차단함")
   assert(f23BrowserSmoke.includes("function assertDbTarget()"), "F23 browser smoke가 DB target validation 함수를 가짐")
   assert(f23BrowserSmoke.includes("validateDbTarget(process.env.DATABASE_URL, process.env.DIRECT_URL)"), "F23 browser smoke가 DATABASE_URL을 정본으로 guard를 호출함")
   assert(f23BrowserSmoke.includes("if (!dbUrl)") && f23BrowserSmoke.includes("requires DATABASE_URL"), "F23 browser smoke가 DATABASE_URL 존재를 필수로 검사함")
-  assert(f23BrowserSmoke.includes("!dbUrl.includes(REQUIRED_CHEONGUN_REF)"), "F23 browser smoke가 DATABASE_URL 청운 ref를 필수로 검사함")
+  assert(f23BrowserSmoke.includes("!verdict.ok") && !f23BrowserSmoke.includes("REQUIRED_CHEONGUN_REF"), "F23 browser smoke가 DATABASE_URL 이 로컬 *_test 일 것을 필수로 검사하고 원격 ref 를 허용하지 않음")
   assert(!f23BrowserSmoke.includes("dbUrls.some"), "F23 browser smoke가 DIRECT_URL만 청운이어도 통과하는 some() 방식을 쓰지 않음")
   assert(f23BrowserSmoke.indexOf("assertDbTarget()") < f23BrowserSmoke.indexOf("const fixture = await createFixture()"), "F23 browser smoke가 fixture 생성 전 DB target guard를 호출함")
   assert(f23BrowserSmoke.includes("CNS Supabase DATABASE_URL") && f23BrowserSmoke.includes("CNS Supabase DIRECT_URL"), "F23 browser smoke가 DATABASE_URL/DIRECT_URL CNS DB를 fail-fast로 차단함")

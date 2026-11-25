@@ -60,7 +60,6 @@ function loadRuntimeModules() {
   ;({ lockProductionPlanItemsForUpdate } = require("../src/lib/quantity-concurrency") as typeof import("../src/lib/quantity-concurrency"))
 }
 
-const REQUIRED_CHEONGUN_REF = "exampleprojectref0001"
 const FORBIDDEN_CNS_REF = "exampleprojectref0002"
 
 let passed = 0
@@ -89,10 +88,13 @@ function assertEqual<T>(actual: T, expected: T, label: string) {
 
 function assertDbTarget() {
   const databaseUrl = process.env.DATABASE_URL ?? ""
-  assert(databaseUrl.includes(REQUIRED_CHEONGUN_REF), "DATABASE_URL이 청운 Supabase ref를 가리킴")
+  // Phase 6: 원격(청운 Supabase) 대신 로컬 *_test DB 에서만 실행한다.
+  const { evaluateLocalTestDb } = require("./helpers/local-test-db-guard") as typeof import("./helpers/local-test-db-guard")
+  const local = evaluateLocalTestDb(process.env)
+  assert(local.ok, "DATABASE_URL이 로컬 *_test DB를 가리킴(원격 거부)")
   assert(!databaseUrl.includes(FORBIDDEN_CNS_REF), "DATABASE_URL에 CNS Supabase ref가 섞이지 않음")
-  if (!databaseUrl.includes(REQUIRED_CHEONGUN_REF) || databaseUrl.includes(FORBIDDEN_CNS_REF)) {
-    throw new Error("안전 가드 실패: Cheongun DATABASE_URL에서만 F22 무결성 스크립트를 실행할 수 있습니다.")
+  if (!local.ok || databaseUrl.includes(FORBIDDEN_CNS_REF)) {
+    throw new Error("안전 가드 실패: 로컬 *_test DATABASE_URL에서만 F22 무결성 스크립트를 실행할 수 있습니다.")
   }
 }
 
@@ -894,8 +896,8 @@ function runSourceAssertions() {
   assert(planActionSource.includes("취소 상태로 생산계획을 직접 등록할 수 없습니다."), "createPlan이 CANCELLED 직접 등록 차단")
   assert(updatePlanSource.includes("생산계획 취소는 취소 기능을 이용해 주세요."), "updatePlan이 CANCELLED 직접 수정 차단")
   assert(updatePlanSource.includes("withQuantityTransactionRetry") && updatePlanSource.includes("lockProductionPlanItemsForUpdate"), "updatePlan이 retry + ProductionPlanItem lock 사용")
-  assert(updatePlanSource.indexOf("lockProductionPlanItemsForUpdate") < updatePlanSource.lastIndexOf("const existing"), "updatePlan은 lock 후 최신 plan/status/items 재조회")
-  assert(updatePlanSource.lastIndexOf("const existing") < updatePlanSource.indexOf("reconcileProductionPlanItems"), "updatePlan은 최신 items 기준으로 reconciliation 계산")
+  assert(updatePlanSource.indexOf("lockProductionPlanItemsForUpdate") < updatePlanSource.lastIndexOf("const existing = await"), "updatePlan은 lock 후 최신 plan/status/items 재조회")
+  assert(updatePlanSource.lastIndexOf("const existing = await") < updatePlanSource.indexOf("reconcileProductionPlanItems"), "updatePlan은 최신 items 기준으로 reconciliation 계산")
   assert(!planFormSource.includes("{ label: \"취소\", value: PlanStatus.CANCELLED }"), "생산계획 Form 상태 선택지에서 CANCELLED 제거")
 }
 

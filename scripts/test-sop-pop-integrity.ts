@@ -23,12 +23,13 @@ const {
   validateWorkStandardMappingTargets,
 } = require("../src/lib/work-standard-mapping.server") as typeof import("../src/lib/work-standard-mapping.server")
 
-const CHEONGUN_REF = "exampleprojectref0001"
 const CNS_REF = "exampleprojectref0002"
 const databaseUrl = process.env.DATABASE_URL ?? ""
 
-if (!databaseUrl.includes(CHEONGUN_REF)) {
-  throw new Error(`F21 SOP POP integrity test must run only against Cheongun Supabase (${CHEONGUN_REF}).`)
+// Phase 6: 원격(청운 Supabase) → 로컬 *_test DB 전용
+const localGuard = (require("./helpers/local-test-db-guard") as typeof import("./helpers/local-test-db-guard")).evaluateLocalTestDb(process.env)
+if (!localGuard.ok) {
+  throw new Error("F21 SOP POP integrity test must run only against a local *_test database (remote targets are refused).")
 }
 if (databaseUrl.includes(CNS_REF)) {
   throw new Error(`F21 SOP POP integrity test refused CNS Supabase (${CNS_REF}).`)

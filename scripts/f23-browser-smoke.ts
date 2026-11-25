@@ -26,7 +26,8 @@ function loadLocalEnv() {
 
 loadLocalEnv()
 
-const REQUIRED_CHEONGUN_REF = "exampleprojectref0001"
+// Phase 6: 원격(Supabase) 대상 스모크를 로컬 전용으로 전환 — 로컬 *_test DB 에서만 실행한다.
+const { evaluateLocalTestDb } = require("./helpers/local-test-db-guard") as typeof import("./helpers/local-test-db-guard")
 const FORBIDDEN_CNS_REF = "exampleprojectref0002"
 
 export function validateDbTarget(databaseUrl: string | undefined, directUrl: string | undefined) {
@@ -42,14 +43,16 @@ export function validateDbTarget(databaseUrl: string | undefined, directUrl: str
   if (directDbUrl.includes(FORBIDDEN_CNS_REF)) {
     throw new Error(`F23 browser smoke refused CNS Supabase DIRECT_URL (${FORBIDDEN_CNS_REF}).`)
   }
-  if (!dbUrl.includes(REQUIRED_CHEONGUN_REF)) {
-    throw new Error(`F23 browser smoke DATABASE_URL must point to Cheongun Supabase (${REQUIRED_CHEONGUN_REF}).`)
+  const verdict = evaluateLocalTestDb({ NMES_TEST_DB_CONFIRM: "YES_LOCAL_TEST_DB", DATABASE_URL: dbUrl, ...(directDbUrl ? { DIRECT_URL: directDbUrl } : {}) })
+  if (!verdict.ok) {
+    throw new Error("F23 browser smoke DATABASE_URL must point to a local *_test database (remote targets are refused).")
   }
 }
 
 function assertDbTarget() {
+  if (process.env.NMES_TEST_DB_CONFIRM !== "YES_LOCAL_TEST_DB") throw new Error("F23 browser smoke requires NMES_TEST_DB_CONFIRM=YES_LOCAL_TEST_DB.")
   validateDbTarget(process.env.DATABASE_URL, process.env.DIRECT_URL)
-  console.log(`F23 browser smoke DB target guard passed: Cheongun Supabase ${REQUIRED_CHEONGUN_REF}`)
+  console.log("F23 browser smoke DB target guard passed: local *_test database")
 }
 
 const { prisma } = require("../src/lib/db/prisma") as typeof import("../src/lib/db/prisma")
@@ -153,6 +156,13 @@ async function main() {
     await page.goto(`${BASE_URL}/app/mes/production-progress`, { waitUntil: "networkidle" })
     await expect(page.getByText("전체 생산 달성률").first()).toBeVisible()
     await expect(page.getByText("생산 달성률").first()).toBeVisible()
+  } catch (error) {
+    // 진단: 실패 시 현재 URL 과 화면 텍스트 일부를 출력한다(자격 증명은 화면에 없음).
+    try {
+      console.error(`F23 diagnostic url=${page.url()}`)
+      console.error(`F23 diagnostic body=${((await page.locator("body").innerText()) ?? "").slice(0, 600).replace(/\s+/g, " ")}`)
+    } catch {}
+    throw error
   } finally {
     await browser.close()
   }
