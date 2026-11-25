@@ -1,8 +1,10 @@
-import { getTenantId } from "@/lib/auth"
+import { getCurrentUser, getTenantId } from "@/lib/auth"
+import { canAccessFullUserManagement } from "@/lib/developer"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 import { getGroupedInventoryBalances, getSitesForInventory } from "@/lib/actions/inventory.actions"
 import Link from "next/link"
 import { InventoryDataTable } from "./inventory-data-table"
+import { OpeningStockImportButton } from "./opening-stock-import-button"
 
 export const dynamic = "force-dynamic"
 
@@ -18,6 +20,8 @@ export default async function InventoryPage() {
     )
   }
 
+  const currentUser = await getCurrentUser()
+  const canImportOpeningStock = canAccessFullUserManagement(currentUser)
   const [groups, sites] = await Promise.all([
     getGroupedInventoryBalances(),
     getSitesForInventory(),
@@ -34,7 +38,8 @@ export default async function InventoryPage() {
             전체 품목의 재고현황을 조회합니다. 품목 행을 클릭하면 LOT/창고별 상세 재고가 펼쳐집니다.
           </p>
         </div>
-        <div className="flex gap-4">
+        <div className="flex items-center gap-4">
+          {canImportOpeningStock && <OpeningStockImportButton />}
           <Link href="/app/mes/inventory/stock-count" className="text-[14px] text-primary underline-offset-4 hover:underline">
             재고실사
           </Link>
