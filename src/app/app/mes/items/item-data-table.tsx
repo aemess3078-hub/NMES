@@ -52,6 +52,7 @@ export function ItemDataTable({ items, categories, itemGroups, warehouses, tenan
   const [formMode,     setFormMode]     = useState<"create" | "edit">("create")
   const [editingItem,  setEditingItem]  = useState<ItemWithDetails | null>(null)
   const [uploadOpen,   setUploadOpen]   = useState(false)
+  const [visibleItems, setVisibleItems] = useState<ItemWithDetails[]>(items)
 
   const [selectedItems, setSelectedItems]   = useState<ItemWithDetails[]>([])
   const [clearSelectionSignal, setClearSelectionSignal] = useState(0)
@@ -202,6 +203,25 @@ export function ItemDataTable({ items, categories, itemGroups, warehouses, tenan
             <Download className="h-4 w-4" />
             양식 다운로드
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-[13px] h-9"
+            title="현재 검색·필터 결과 전체를 내려받습니다(페이지 구분 없음)"
+            onClick={async () => {
+              const { downloadItemListExcel } = await import("./item-list-excel-download")
+              await downloadItemListExcel(
+                visibleItems.map((i) => ({
+                  code: i.code, name: i.name, itemType: i.itemType, spec: i.spec, uom: i.uom, isLotTracked: i.isLotTracked, status: i.status,
+                  categoryName: i.category?.name ?? null, itemGroupName: i.itemGroup?.name ?? null, defaultWarehouseName: i.defaultWarehouse?.name ?? null,
+                })),
+                [["내려받은 범위", `현재 검색·필터 결과 전체 ${visibleItems.length}건 (페이지 구분 없음)`]],
+              )
+            }}
+          >
+            <Download className="h-4 w-4" />
+            목록 다운로드 ({visibleItems.length})
+          </Button>
           {canMutate && (
             <>
               <Button
@@ -231,6 +251,7 @@ export function ItemDataTable({ items, categories, itemGroups, warehouses, tenan
       </div>
 
       <DataTable
+        onFilteredRowsChange={setVisibleItems}
         columns={columns}
         data={items}
         getRowId={(item) => item.id}

@@ -124,6 +124,16 @@ async function main() {
     await so.updateSalesOrder(r3b.id, { items: [{ itemId: fg.id, qty: 7 }] })
     ok((await prisma.salesOrderItem.findFirstOrThrow({ where: { salesOrderId: r3b.id } })).qty.toString() === "100", "R-3 생산중 수주 품목은 수정되지 않음")
 
+    // 10) A-20: 수주 납기 변경 → 같은 납기였던 품목 납기만 함께 변경, 따로 정한 품목 납기는 유지
+    const due1 = new Date(Date.now() + 10 * 86400000)
+    const due2 = new Date(Date.now() + 20 * 86400000)
+    const ownDue = new Date(Date.now() + 30 * 86400000)
+    const a20 = await so.createSalesOrder(tenantId, h.siteId, { customerId: customer.id, orderDate: new Date(), deliveryDate: due1, status: "CONFIRMED", items: [{ itemId: fg.id, qty: 5, deliveryDate: due1 }, { itemId: fg2.id, qty: 5, deliveryDate: ownDue }] })
+    const moved = await so.updateSalesOrder(a20.id, { deliveryDate: due2 })
+    const a20Items = await prisma.salesOrderItem.findMany({ where: { salesOrderId: a20.id } })
+    ok(moved.success && a20Items.find((i) => i.itemId === fg.id)!.deliveryDate!.getTime() === due2.getTime(), "A-20 수주 납기 변경 시 같은 납기였던 품목 납기도 함께 변경")
+    ok(a20Items.find((i) => i.itemId === fg2.id)!.deliveryDate!.getTime() === ownDue.getTime(), "A-20 따로 정한 품목 납기는 유지")
+
     // 8) 동시 요청: 취소와 삭제
     const e = await make("CONFIRMED")
     const [r1, r2] = await Promise.all([so.updateSalesOrder(e.id, { status: "CANCELLED" }), so.deleteSalesOrder(e.id)])

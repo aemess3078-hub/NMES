@@ -55,6 +55,8 @@ interface DataTableProps<TData, TValue> {
   onSelectionChange?: (selectedRows: TData[]) => void
   /** 값이 바뀔 때마다 선택 상태를 초기화한다(예: 일괄삭제 완료 후). */
   clearSelectionSignal?: number | string
+  /** 현재 검색·필터를 통과한 전체 행(페이지 구분 없음)이 바뀔 때마다 전달된다. 엑셀 다운로드 범위 표시에 쓴다. */
+  onFilteredRowsChange?: (rows: TData[]) => void
 }
 
 function isInteractiveElement(target: EventTarget | null) {
@@ -94,6 +96,7 @@ export function DataTable<TData, TValue>({
   enableRowSelection = false,
   onSelectionChange,
   clearSelectionSignal,
+  onFilteredRowsChange,
 }: DataTableProps<TData, TValue>) {
   const [internalExpanded, setInternalExpanded] = React.useState<ExpandedState>({})
   // meta.hidden 컬럼은 화면에 표시하지 않고 검색에만 쓴다(예: BOM 구성품 검색, 작업지시 공정명 검색).
@@ -174,6 +177,12 @@ export function DataTable<TData, TValue>({
       pagination: { pageSize },
     },
   })
+
+  const filteredRowModel = table.getFilteredRowModel()
+  React.useEffect(() => {
+    onFilteredRowsChange?.(filteredRowModel.rows.map((row) => row.original))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredRowModel.rows])
 
   React.useEffect(() => {
     if (!enableRowSelection) return
