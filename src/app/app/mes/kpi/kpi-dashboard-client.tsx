@@ -175,7 +175,7 @@ function DeliveryLeadTimeDetail({ data }: { data: DeliveryLeadTimeKpi }) {
 function UphDetail({ data }: { data: UphKpi }) {
   return (
     <div className="space-y-3">
-      <p className="text-[14px] font-medium text-foreground">일별 UPH (양품수 ÷ 작업시간(분) × 60)</p>
+      <p className="text-[14px] font-medium text-foreground">일별 UPH (양품수 ÷ 작업시간(초) × 3600)</p>
       {data.excludedResultCount > 0 && (
         <p className="text-[13px] text-muted-foreground">작업시간을 확인할 수 없거나 0분인 실적 {data.excludedResultCount}건은 UPH 계산에서 제외했습니다(생산수량 합계에는 포함).</p>
       )}
