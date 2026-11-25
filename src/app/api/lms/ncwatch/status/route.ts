@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db/prisma"
-import { verifyAgentKey } from "@/lib/ncwatch/auth"
+import { agentAuthFailureResponse, authenticateAgent } from "@/lib/ncwatch/auth"
 import { parseNcwatchTs, syncEquipmentEvent, syncTagValues, writeSyncLog } from "@/lib/ncwatch/transform"
 import type { MachineStatusPayload, MachineResult } from "@/lib/ncwatch/types"
 
@@ -8,10 +8,10 @@ export const dynamic = "force-dynamic"
 
 export async function POST(request: NextRequest) {
   // ── 1. 인증 ──────────────────────────────────────────────────────────────
-  const auth = await verifyAgentKey(request)
-  if (!auth) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
+  const authResult = await authenticateAgent(request)
+  const authFailure = agentAuthFailureResponse(authResult)
+  if (authFailure || !authResult.ok) return authFailure!
+  const auth = authResult.context
   const { tenantId, siteId } = auth
 
   // ── 2. payload 파싱 ───────────────────────────────────────────────────────

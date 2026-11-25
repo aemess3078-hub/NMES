@@ -2375,7 +2375,10 @@ model EdgeGateway {
   siteId        String
   name          String
   description   String?
-  apiKey        String        @unique @default(cuid())
+  /// 레거시 평문 키. 인증 성공 시 apiKeyHash 로 전환하고 NULL 로 비운다(S-10). 신규 게이트웨이는 처음부터 NULL.
+  apiKey        String?       @unique
+  /// SHA-256(hex) 인증키 해시. 원문은 발급 시 1회만 보여 준다.
+  apiKeyHash    String?       @unique
   status        GatewayStatus @default(OFFLINE)
   lastHeartbeat DateTime?
   createdAt     DateTime      @default(now())

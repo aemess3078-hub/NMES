@@ -1,6 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db/prisma"
+import { generateAgentKey, hashAgentKey } from "@/lib/ncwatch/auth"
 import {
   ConnectionProtocol,
   TagDataType,
@@ -223,6 +224,8 @@ export async function createGateway(
   })
   if (!site) throw new Error("사이트를 찾을 수 없습니다.")
 
+  // S-10: 인증키 원문은 DB 에 저장하지 않는다. 해시만 저장하고 원문은 이 응답에서 한 번만 돌려준다.
+  const apiKey = generateAgentKey()
   const gateway = await prisma.edgeGateway.create({
     data: {
       tenantId: scopedTenantId,
@@ -230,11 +233,12 @@ export async function createGateway(
       name: data.name,
       description: data.description ?? null,
       status: "OFFLINE",
+      apiKeyHash: hashAgentKey(apiKey),
     },
-    select: { id: true, apiKey: true },
+    select: { id: true },
   })
   revalidatePath("/app/mes/gateways")
-  return gateway
+  return { id: gateway.id, apiKey }
 }
 
 export async function updateGateway(id: string, data: UpdateGatewayInput) {

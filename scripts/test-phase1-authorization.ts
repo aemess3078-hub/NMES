@@ -146,7 +146,7 @@ async function main() {
       const res = await outcome(() => integration.getGateways(h.tenantId))
       if (key === "DEVELOPER") {
         ok(res.ok && res.value.length === 1, "DEVELOPER: getGateways 허용")
-        ok(res.ok && !("apiKey" in (res.value[0] as object)) && !JSON.stringify(res.value).includes(gateway.apiKey), "DEVELOPER: 응답에 apiKey 가 없다(RSC payload 로도 나가지 않음)")
+        ok(res.ok && !("apiKey" in (res.value[0] as object)) && !JSON.stringify(res.value).includes(gateway.apiKey!) && !("apiKeyHash" in (res.value[0] as object)), "DEVELOPER: 응답에 apiKey·apiKeyHash 가 없다(RSC payload 로도 나가지 않음)")
       } else {
         ok(isDenied(res), `${key}: getGateways 거부(게이트웨이 apiKey 보호)`)
       }
@@ -159,7 +159,7 @@ async function main() {
     ok(isDenied(await outcome(() => integration.getGateways(h.tenantId))), "비로그인: getGateways 거부")
     ok((await prisma.edgeGateway.findFirstOrThrow({ where: { id: gateway.id } })).apiKey === gateway.apiKey, "apiKey 자체는 변경되지 않음(수집 인증 유지)")
     const ncwatchAuth = readFileSync(join(process.cwd(), "src/lib/ncwatch/auth.ts"), "utf8")
-    ok(/apiKey:\s*key/.test(ncwatchAuth), "NCWatch 기계 인증(X-Agent-Key → EdgeGateway.apiKey 조회)은 변경 없음")
+    ok(/X-Agent-Key/.test(ncwatchAuth) && /apiKeyHash:\s*hash/.test(ncwatchAuth) && /apiKey:\s*key,\s*apiKeyHash:\s*null/.test(ncwatchAuth), "NCWatch 기계 인증: 같은 X-Agent-Key 헤더, 해시 조회 + 레거시 평문 호환(해시 없는 게이트웨이만)")
 
     // ── S-04 추가 선별 15개: 소스에 가드가 있고, 화면 규칙과 같은 의미로 동작한다 ──
     const targets: Array<[string, string, string, unknown[]]> = [
@@ -207,7 +207,7 @@ async function main() {
 async function ensureTag(h: Harness): Promise<{ tagId: string }> {
   const workCenter = await prisma.workCenter.create({ data: { siteId: h.siteId, code: "WC1", name: "WC" } })
   const equipment = await prisma.equipment.create({ data: { tenantId: h.tenantId, siteId: h.siteId, workCenterId: workCenter.id, code: "EQ1", name: "Harness Equipment", equipmentType: "MACHINE" } })
-  const gateway = await prisma.edgeGateway.create({ data: { tenantId: h.tenantId, siteId: h.siteId, name: "GW" } })
+  const gateway = await prisma.edgeGateway.create({ data: { tenantId: h.tenantId, siteId: h.siteId, name: "GW", apiKey: "phase1-legacy-gateway-key" } }) // 레거시 평문 키 호환 경로 확인용
   const connection = await prisma.equipmentConnection.create({ data: { equipmentId: equipment.id, gatewayId: gateway.id, protocol: "OPC_UA" } })
   const tag = await prisma.dataTag.create({ data: { connectionId: connection.id, tagCode: "T1", displayName: "T1", dataType: "FLOAT", category: "PROCESS", plcAddress: "DB1.0" } })
   return { tagId: tag.id }
