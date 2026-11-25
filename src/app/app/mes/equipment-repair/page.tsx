@@ -1,10 +1,5 @@
-import {
-  getRepairRequests,
-  getEquipmentsForLMS,
-  getProfilesForLMS,
-  getProblemTypes,
-  getRepairStats,
-} from "@/lib/actions/equipment-management.actions"
+import { getRepairStats } from "@/lib/actions/equipment-management.actions"
+import { getRepairRequests, getEquipmentsForLMS, getProfilesForLMS, getProblemTypes } from "@/lib/actions/equipment-management.internal"
 import { RepairDataTable } from "./repair-data-table"
 import { Card, CardContent } from "@/components/ui/card"
 import { Wrench, Clock, CheckCircle, AlertTriangle } from "lucide-react"

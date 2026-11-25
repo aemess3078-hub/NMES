@@ -1,97 +1,15 @@
 "use server"
 
+
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
 import { checkDowntimeReasonReferencesForBulk } from "./reference-check.server"
+import { DOWNTIME_REASON_GROUP_CODE, getOwnedCodeGroup, getOwnedCommonCode, assertDowntimeReasonDeleteAllowed, assertDowntimeReasonIdentityChangeAllowed, type CodeGroupWithCodes, type CreateCodeGroupInput, type CreateCommonCodeInput } from "./common-code.internal"
+export type { CodeGroupWithCodes, CreateCodeGroupInput, CreateCommonCodeInput } from "./common-code.internal"
 
-const DOWNTIME_REASON_GROUP_CODE = "DOWNTIME_REASON"
 
-// 타입 정의
-export type CodeGroupWithCodes = {
-  id: string
-  tenantId: string
-  groupCode: string
-  groupName: string
-  description: string | null
-  isSystem: boolean
-  isActive: boolean
-  createdAt: Date
-  updatedAt: Date
-  codes: {
-    id: string
-    groupId: string
-    code: string
-    name: string
-    description: string | null
-    displayOrder: number
-    isActive: boolean
-    extra: unknown
-    createdAt: Date
-    updatedAt: Date
-  }[]
-}
-
-async function getOwnedCodeGroup(id: string, tenantId: string) {
-  return prisma.codeGroup.findFirst({
-    where: { id, tenantId },
-    include: { codes: { orderBy: { displayOrder: "asc" } } },
-  })
-}
-
-async function getOwnedCommonCode(id: string, tenantId: string) {
-  return prisma.commonCode.findFirst({
-    where: { id, group: { tenantId } },
-    include: { group: { select: { groupCode: true, tenantId: true } } },
-  })
-}
-
-async function assertDowntimeReasonDeleteAllowed(codeId: string) {
-  const reference = await checkDowntimeReasonReferencesForBulk(codeId)
-  if (!reference.canDelete) {
-    throw new Error(`사용 이력이 있어 삭제할 수 없습니다: ${reference.reasons.join(", ")}`)
-  }
-}
-
-async function assertDowntimeReasonIdentityChangeAllowed(
-  current: { id: string; code: string; name: string; group: { groupCode: string } },
-  data: { code?: string; name?: string }
-) {
-  if (current.group.groupCode !== DOWNTIME_REASON_GROUP_CODE) return
-  const codeChanged = data.code !== undefined && data.code !== current.code
-  const nameChanged = data.name !== undefined && data.name !== current.name
-  if (!codeChanged && !nameChanged) return
-
-  const reference = await checkDowntimeReasonReferencesForBulk(current.id)
-  if (!reference.canDelete) {
-    throw new Error(`비가동 이력에서 사용 중인 사유의 코드/명칭은 변경할 수 없습니다: ${reference.reasons.join(", ")}`)
-  }
-}
-
-// 1. 전체 CodeGroup + codes 조회
-export async function getCodeGroups(): Promise<CodeGroupWithCodes[]> {
-  const tenantId = await getTenantId()
-  return prisma.codeGroup.findMany({
-    where: { tenantId },
-    include: { codes: { orderBy: { displayOrder: "asc" } } },
-    orderBy: { groupCode: "asc" },
-  })
-}
-
-// 2. 단건 조회
-export async function getCodeGroupById(id: string): Promise<CodeGroupWithCodes | null> {
-  const tenantId = await getTenantId()
-  return getOwnedCodeGroup(id, tenantId)
-}
-
-// CodeGroup 입력 타입
-export type CreateCodeGroupInput = {
-  groupCode: string
-  groupName: string
-  description?: string | null
-  isActive?: boolean
-}
 
 // 3. 그룹 생성
 export async function createCodeGroup(data: CreateCodeGroupInput, tenantId: string) {
@@ -116,6 +34,7 @@ export async function createCodeGroup(data: CreateCodeGroupInput, tenantId: stri
   revalidatePath("/app/mes/common-codes")
 }
 
+
 // 4. 그룹 수정
 export async function updateCodeGroup(id: string, data: Partial<CreateCodeGroupInput>) {
   await requireResourcePermission("COMMON_CODE", "UPDATE")
@@ -139,6 +58,7 @@ export async function updateCodeGroup(id: string, data: Partial<CreateCodeGroupI
   }).catch(() => {})
   revalidatePath("/app/mes/common-codes")
 }
+
 
 // 5. 그룹 삭제 (isSystem=true면 불가)
 export async function deleteCodeGroup(id: string) {
@@ -170,16 +90,6 @@ export async function deleteCodeGroup(id: string) {
   revalidatePath("/app/mes/common-codes")
 }
 
-// CommonCode 입력 타입
-export type CreateCommonCodeInput = {
-  groupId: string
-  code: string
-  name: string
-  description?: string | null
-  displayOrder?: number
-  isActive?: boolean
-  extra?: import("@prisma/client").Prisma.NullableJsonNullValueInput | import("@prisma/client").Prisma.InputJsonValue
-}
 
 // 6. 코드 생성
 export async function createCommonCode(data: CreateCommonCodeInput) {
@@ -203,6 +113,7 @@ export async function createCommonCode(data: CreateCommonCodeInput) {
   }).catch(() => {})
   revalidatePath("/app/mes/common-codes")
 }
+
 
 // 7. 코드 수정
 export async function updateCommonCode(
@@ -232,6 +143,7 @@ export async function updateCommonCode(
   revalidatePath("/app/mes/common-codes")
 }
 
+
 // 8. 코드 삭제
 export async function deleteCommonCode(id: string) {
   await requireResourcePermission("COMMON_CODE", "DELETE")
@@ -257,6 +169,7 @@ export async function deleteCommonCode(id: string) {
   }).catch(() => {})
   revalidatePath("/app/mes/common-codes")
 }
+
 
 // 9. 코드 활성/비활성 토글
 export async function toggleCodeActive(id: string, isActive: boolean) {

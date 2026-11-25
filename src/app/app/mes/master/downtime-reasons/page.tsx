@@ -1,5 +1,5 @@
 import { Info } from "lucide-react"
-import { getDowntimeReasons } from "@/lib/actions/downtime-reason.actions"
+import { getDowntimeReasons } from "@/lib/actions/downtime-reason.internal"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
 import { DowntimeReasonsClient } from "./downtime-reasons-client"

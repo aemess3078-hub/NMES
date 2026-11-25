@@ -1,5 +1,6 @@
 "use server"
 
+
 import { prisma } from "@/lib/db/prisma"
 import { QuotationStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
@@ -7,56 +8,10 @@ import type { QuotationFormValues } from "@/app/app/mes/quotations/quotation-for
 import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import { generateSalesOrderNo } from "@/lib/actions/sales-order.actions"
 import { kstDateParts, withUniqueBusinessNumberRetry } from "@/lib/business-numbering"
+import { serializeQuotation, QUOTATION_INCLUDE, generateQuotationNo, type QuotationWithDetails } from "./quotation.internal"
+export type { QuotationWithDetails } from "./quotation.internal"
 
-export type QuotationWithDetails = {
-  id: string
-  tenantId: string
-  siteId: string
-  customerId: string
-  quotationNo: string
-  quotationDate: Date
-  validUntil: Date
-  status: QuotationStatus
-  totalAmount: number | null
-  currency: string
-  note: string | null
-  convertedSalesOrderId: string | null
-  createdAt: Date
-  updatedAt: Date
-  customer: { id: string; code: string; name: string }
-  site: { id: string; code: string; name: string; type: string }
-  items: Array<{
-    id: string
-    quotationId: string
-    itemId: string
-    qty: number
-    unitPrice: number
-    note: string | null
-    item: { id: string; code: string; name: string; itemType: string; uom: string }
-  }>
-}
 
-function serializeQuotation(q: any): QuotationWithDetails {
-  return {
-    ...q,
-    totalAmount: q.totalAmount ? Number(q.totalAmount) : null,
-    items: q.items.map((item: any) => ({
-      ...item,
-      qty: Number(item.qty),
-      unitPrice: Number(item.unitPrice),
-    })),
-  }
-}
-
-const QUOTATION_INCLUDE = {
-  customer: { select: { id: true, code: true, name: true } },
-  site: { select: { id: true, code: true, name: true, type: true } },
-  items: {
-    include: {
-      item: { select: { id: true, code: true, name: true, itemType: true, uom: true } },
-    },
-  },
-} as const
 
 export async function getQuotations(): Promise<QuotationWithDetails[]> {
   await requireResourceReadAccess("QUOTATION")
@@ -67,6 +22,7 @@ export async function getQuotations(): Promise<QuotationWithDetails[]> {
   return results.map(serializeQuotation)
 }
 
+
 export async function getQuotationById(id: string): Promise<QuotationWithDetails | null> {
   await requireResourceReadAccess("QUOTATION")
   const result = await prisma.quotation.findUnique({
@@ -76,21 +32,6 @@ export async function getQuotationById(id: string): Promise<QuotationWithDetails
   return result ? serializeQuotation(result) : null
 }
 
-export async function getCustomersForQuotation() {
-  return prisma.businessPartner.findMany({
-    where: { partnerType: { in: ["CUSTOMER", "BOTH"] } },
-    select: { id: true, code: true, name: true },
-    orderBy: { name: "asc" },
-  })
-}
-
-export async function getFinishedItems() {
-  return prisma.item.findMany({
-    where: { itemType: { in: ["FINISHED", "SEMI_FINISHED"] }, status: "ACTIVE" },
-    select: { id: true, code: true, name: true, itemType: true, uom: true },
-    orderBy: { name: "asc" },
-  })
-}
 
 export async function getItemPriceForCustomer(
   itemId: string,
@@ -110,17 +51,6 @@ export async function getItemPriceForCustomer(
   return result ? Number(result.unitPrice) : null
 }
 
-async function generateQuotationNo(tenantId: string): Promise<string> {
-  const { year } = kstDateParts()
-  const prefix = `QT-${year}-`
-  const last = await prisma.quotation.findFirst({
-    where: { tenantId, quotationNo: { startsWith: prefix } },
-    orderBy: { quotationNo: "desc" },
-    select: { quotationNo: true },
-  })
-  const seq = last ? (parseInt(last.quotationNo.split("-")[2] ?? "0", 10) || 0) + 1 : 1
-  return `${prefix}${String(seq).padStart(3, "0")}`
-}
 
 export async function createQuotation(data: QuotationFormValues, tenantId: string) {
   await requireResourcePermission("QUOTATION", "CREATE")
@@ -154,6 +84,7 @@ export async function createQuotation(data: QuotationFormValues, tenantId: strin
   })
   revalidatePath("/app/mes/quotations")
 }
+
 
 export async function updateQuotation(id: string, data: QuotationFormValues) {
   await requireResourcePermission("QUOTATION", "UPDATE")
@@ -192,6 +123,7 @@ export async function updateQuotation(id: string, data: QuotationFormValues) {
   revalidatePath("/app/mes/quotations")
 }
 
+
 export async function deleteQuotation(id: string) {
   await requireResourcePermission("QUOTATION", "DELETE")
   const current = await prisma.quotation.findUniqueOrThrow({ where: { id } })
@@ -211,6 +143,7 @@ export async function deleteQuotation(id: string) {
   ])
   revalidatePath("/app/mes/quotations")
 }
+
 
 export async function convertToSalesOrder(
   quotationId: string,

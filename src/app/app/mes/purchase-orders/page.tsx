@@ -1,8 +1,9 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getSitesSimple } from "@/lib/actions/site.actions"
-import { getPurchaseOrders, getSuppliers, getRawMaterials } from "@/lib/actions/purchase-order.actions"
+import { getSitesSimple } from "@/lib/actions/site.internal"
+import { getPurchaseOrders } from "@/lib/actions/purchase-order.actions"
+import { getSuppliers, getRawMaterials } from "@/lib/actions/purchase-order.internal"
 import { PurchaseOrderDataTable } from "./purchase-order-data-table"
 
 export default async function PurchaseOrdersPage() {

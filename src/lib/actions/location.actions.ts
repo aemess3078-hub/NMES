@@ -1,45 +1,15 @@
 "use server"
 
+
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { revalidatePath } from "next/cache"
 import { checkWarehouseReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
 import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
+import { type LocationWithSite, type CreateLocationInput, type LocationDeleteCandidate, type BulkDeleteLocationsResult } from "./location.internal"
+export type { LocationWithSite, CreateLocationInput, LocationDeleteCandidate, BulkDeleteLocationsResult } from "./location.internal"
 
-export type LocationWithSite = {
-  id: string
-  tenantId: string
-  siteId: string
-  code: string
-  name: string
-  zone: string | null
-  site: { id: string; code: string; name: string }
-}
 
-export async function getLocations(): Promise<LocationWithSite[]> {
-  const tenantId = await getTenantId()
-  return prisma.warehouse.findMany({
-    where: { tenantId },
-    include: { site: { select: { id: true, code: true, name: true } } },
-    orderBy: [{ siteId: "asc" }, { code: "asc" }],
-  }) as any
-}
-
-export async function getSitesForLocation() {
-  const tenantId = await getTenantId()
-  return prisma.site.findMany({
-    where: { tenantId },
-    select: { id: true, code: true, name: true },
-    orderBy: { name: "asc" },
-  })
-}
-
-export type CreateLocationInput = {
-  siteId: string
-  code: string
-  name: string
-  zone?: string
-}
 
 export async function createLocation(data: CreateLocationInput) {
   await requireResourcePermission("ITEM", "CREATE")
@@ -63,6 +33,7 @@ export async function createLocation(data: CreateLocationInput) {
   }).catch(() => {})
   revalidatePath("/app/mes/locations")
 }
+
 
 export async function updateLocation(id: string, data: Omit<CreateLocationInput, "siteId">) {
   await requireResourcePermission("ITEM", "UPDATE")
@@ -92,6 +63,7 @@ export async function updateLocation(id: string, data: Omit<CreateLocationInput,
   revalidatePath("/app/mes/locations")
 }
 
+
 export async function deleteLocation(id: string) {
   await requireResourcePermission("ITEM", "DELETE")
   const actor = await requireRole("OPERATOR")
@@ -119,13 +91,6 @@ export async function deleteLocation(id: string) {
   revalidatePath("/app/mes/locations")
 }
 
-export type LocationDeleteCandidate = {
-  id: string
-  code: string
-  name: string
-  canDelete: boolean
-  reasons: string[]
-}
 
 /** 선택한 로케이션(창고)들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckLocationsForDelete(ids: string[]): Promise<LocationDeleteCandidate[]> {
@@ -150,11 +115,6 @@ export async function bulkCheckLocationsForDelete(ids: string[]): Promise<Locati
   return ids.map((id) => byId.get(id)).filter((r): r is LocationDeleteCandidate => Boolean(r))
 }
 
-export type BulkDeleteLocationsResult = {
-  deleted: { id: string; code: string; name: string }[]
-  blocked: { id: string; code: string; name: string; reasons: string[] }[]
-  failed: { id: string; code: string; name: string; error: string }[]
-}
 
 /**
  * 선택한 로케이션(창고) 중 삭제 가능한 항목만 삭제한다.

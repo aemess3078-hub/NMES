@@ -1,4 +1,4 @@
-import { getDailyProductionSummary } from "@/lib/actions/daily-production.actions"
+import { getDailyProductionSummary } from "@/lib/actions/daily-production.internal"
 import { CalendarCheck } from "lucide-react"
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000

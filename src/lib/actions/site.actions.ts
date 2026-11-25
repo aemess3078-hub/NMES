@@ -1,55 +1,15 @@
 "use server"
 
+
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { SiteType } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
+import { type SiteWithLocations, type SiteRow, type CreateSiteInput } from "./site.internal"
+export type { SiteWithLocations, SiteRow, CreateSiteInput } from "./site.internal"
 
-export type SiteWithLocations = {
-  id: string
-  tenantId: string
-  code: string
-  name: string
-  type: SiteType
-  createdAt: Date
-  updatedAt: Date
-  warehouses: {
-    id: string
-    code: string
-    name: string
-    zone: string | null
-  }[]
-}
 
-export type SiteRow = {
-  id: string
-  tenantId: string
-  code: string
-  name: string
-  type: SiteType
-  createdAt: Date
-  updatedAt: Date
-  _count: { warehouses: number }
-}
-
-export async function getSites(): Promise<SiteRow[]> {
-  const tenantId = await getTenantId()
-  return prisma.site.findMany({
-    where: { tenantId },
-    include: { _count: { select: { warehouses: true } } },
-    orderBy: { code: "asc" },
-  }) as any
-}
-
-export async function getSitesSimple() {
-  const tenantId = await getTenantId()
-  return prisma.site.findMany({
-    where: { tenantId },
-    select: { id: true, code: true, name: true },
-    orderBy: { name: "asc" },
-  })
-}
 
 export async function getSiteWithLocations(siteId: string): Promise<SiteWithLocations | null> {
   await requireLogin()
@@ -65,11 +25,6 @@ export async function getSiteWithLocations(siteId: string): Promise<SiteWithLoca
   }) as any
 }
 
-export type CreateSiteInput = {
-  code: string
-  name: string
-  type?: SiteType
-}
 
 export async function createSite(data: CreateSiteInput) {
   await requireResourcePermission("ITEM", "CREATE")
@@ -98,6 +53,7 @@ export async function createSite(data: CreateSiteInput) {
   revalidatePath("/app/mes/sites")
 }
 
+
 export async function updateSite(id: string, data: CreateSiteInput) {
   await requireResourcePermission("ITEM", "UPDATE")
   const actor = await requireRole("OPERATOR")
@@ -124,6 +80,7 @@ export async function updateSite(id: string, data: CreateSiteInput) {
   }).catch(() => {})
   revalidatePath("/app/mes/sites")
 }
+
 
 export async function deleteSite(id: string) {
   await requireResourcePermission("ITEM", "DELETE")

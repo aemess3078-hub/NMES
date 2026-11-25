@@ -125,7 +125,7 @@ async function main() {
 
   const rec = async (w: { id: string }, qty: number) =>
     must(await fg.createFinishedGoodsReceiptAction({ workOrderId: w.id, itemId: fgItem.id, siteId: site.id, warehouseId: wh.id, receiptQty: qty } as never), "완제품입고")
-  const pend1 = (await fg.getWorkOrdersForReceipt(TENANT)).find((r) => r.id === w1.id)
+  const pend1 = (await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getWorkOrdersForReceipt(TENANT)).find((r) => r.id === w1.id)
   const r1 = await rec(w1, pend1 ? N(pend1.pendingQty) : 93)
   const r2 = await rec(w2, shortage)
   log.receipts = { wo1: { qty: pend1 ? N(pend1.pendingQty) : 93, lotNo: r1.lotNo }, wo2: { qty: shortage, lotNo: r2.lotNo } }

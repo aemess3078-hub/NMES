@@ -1,4 +1,4 @@
-import { getEquipmentOutputStats } from "@/lib/actions/equipment-output.actions"
+import { getEquipmentOutputStats } from "@/lib/actions/equipment-output.internal"
 import type { PeriodType, EquipmentOutputFilter } from "@/lib/actions/equipment-output.actions"
 import { EquipmentOutputClient } from "./equipment-output-client"
 

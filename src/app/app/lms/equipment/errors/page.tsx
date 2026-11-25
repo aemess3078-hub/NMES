@@ -1,7 +1,4 @@
-import {
-  getEquipmentOptions,
-  getEquipmentErrorEvents,
-} from "@/lib/actions/equipment-statistics.actions"
+import { getEquipmentOptions, getEquipmentErrorEvents } from "@/lib/actions/equipment-statistics.internal"
 import { ErrorsClient } from "./errors-client"
 
 export const dynamic = "force-dynamic"

@@ -1,7 +1,4 @@
-import {
-  getEquipmentAnalysisData,
-  getEquipmentTimelineData,
-} from "@/lib/actions/equipment-analysis.actions"
+import { getEquipmentAnalysisData, getEquipmentTimelineData } from "@/lib/actions/equipment-analysis.internal"
 import { EquipmentAnalysisClient } from "./analysis-client"
 import { DailyProductionSummary } from "@/components/common/daily-production-summary"
 import type { AnalysisPeriod } from "@/lib/actions/equipment-analysis.actions"

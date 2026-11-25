@@ -87,6 +87,10 @@ export function GatewayFormSheet({
           },
           tenantId
         )
+        if ("error" in result) {
+          alert(result.error)
+          return
+        }
         onOpenChange(false)
         setNewApiKey(result.apiKey)
         router.refresh()

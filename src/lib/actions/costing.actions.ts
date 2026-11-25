@@ -1,5 +1,6 @@
 "use server"
 
+import { getErrorMessage } from "@/lib/utils"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId } from "@/lib/auth"
 import {
@@ -56,7 +57,7 @@ export async function runStandardCost(
     const result = await calculateStandardCost(itemId, bomId, tenantId)
     return { success: true, result }
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "계산 실패" }
+    return { success: false, error: getErrorMessage(e) }
   }
 }
 
@@ -70,7 +71,7 @@ export async function runActualCost(
     const result = await calculateActualCost(itemId, workOrderId, tenantId)
     return { success: true, result }
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "계산 실패" }
+    return { success: false, error: getErrorMessage(e) }
   }
 }
 

@@ -1,7 +1,4 @@
-import {
-  getDailyChecks,
-  getEquipmentsForLMS,
-} from "@/lib/actions/equipment-management.actions"
+import { getDailyChecks, getEquipmentsForLMS } from "@/lib/actions/equipment-management.internal"
 import { DailyCheckTable } from "./daily-check-table"
 
 export const dynamic = "force-dynamic"

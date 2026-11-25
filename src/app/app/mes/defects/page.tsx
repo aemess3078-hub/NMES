@@ -1,5 +1,5 @@
 import { getTenantId } from "@/lib/auth"
-import { getDefectCodes } from "@/lib/actions/quality.actions"
+import { getDefectCodes } from "@/lib/actions/quality.internal"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
 import { DefectDataTable } from "./defect-data-table"

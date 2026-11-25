@@ -1,10 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import {
-  getWorkOrdersForReceipt,
-  getFinishedGoodsWarehouses,
-} from "@/lib/actions/finished-goods.actions"
+import { getWorkOrdersForReceipt, getFinishedGoodsWarehouses } from "@/lib/actions/finished-goods.internal"
 import { FinishedGoodsDataTable } from "./finished-goods-data-table"
 
 interface FinishedGoodsReceiptPageProps {

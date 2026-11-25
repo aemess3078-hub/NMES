@@ -1,9 +1,5 @@
 import { getTenantId } from "@/lib/auth"
-import {
-  getInspectionSpecs,
-  getItemsForQuality,
-  getRoutingOperationsForQuality,
-} from "@/lib/actions/quality.actions"
+import { getInspectionSpecs, getItemsForQuality, getRoutingOperationsForQuality } from "@/lib/actions/quality.internal"
 import { InspectionStandardsClient } from "./inspection-standards-client"
 
 export const dynamic = "force-dynamic"

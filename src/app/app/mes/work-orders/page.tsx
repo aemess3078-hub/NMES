@@ -9,7 +9,7 @@ import {
   getConfirmedProductionPlanItemsForWorkOrder,
 } from "@/lib/actions/work-order.actions"
 import { WorkOrderDataTable } from "./work-order-data-table"
-import { getReceivableQtyByWorkOrder } from "@/lib/actions/finished-goods.actions"
+import { getReceivableQtyByWorkOrder } from "@/lib/actions/finished-goods.internal"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 
 interface WorkOrdersPageProps {

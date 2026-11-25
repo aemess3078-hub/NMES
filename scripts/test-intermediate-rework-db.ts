@@ -75,7 +75,7 @@ async function main() {
   const roots = (woId: string) =>
     prisma.wipUnit.findMany({ where: { workOrderId: woId, parentWipUnitId: null, sourceProductionResultId: null }, orderBy: { createdAt: "asc" } })
   const opRows = (woId: string) => prisma.workOrderOperation.findMany({ where: { workOrderId: woId }, orderBy: { seq: "asc" } })
-  const receivable = async (woId: string) => (await fg.getWorkOrdersForReceipt(tenant.id)).find((r) => r.id === woId)
+  const receivable = async (woId: string) => (await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getWorkOrdersForReceipt(tenant.id)).find((r) => r.id === woId)
   const receive = (woId: string, qty: number) =>
     fg.createFinishedGoodsReceiptAction({ workOrderId: woId, itemId: item.id, siteId: site.id, warehouseId: wh.id, receiptQty: qty })
   const reworkChild = (woId: string) =>
@@ -98,7 +98,7 @@ async function main() {
     assert.equal(N(child.qty), 2)
   })
   await t("S1-2 재작업 대기 목록: 복귀 공정 = 세척, 종결 가능", async () => {
-    const list = await pp.getReworkPendingList(tenant.id)
+    const list = await (require("../src/lib/actions/process-progress.internal") as typeof import("../src/lib/actions/process-progress.internal")).getReworkPendingList(tenant.id)
     const row = list.find((x) => x.id === s1Child)!
     assert.equal(row.canComplete, true)
     assert.equal(row.returnToOperation?.name, "세척")

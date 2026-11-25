@@ -110,7 +110,7 @@ async function main() {
     ok(!normalReq.ok, `부족분은 보충생산 몫이라 일반 생산의뢰로는 가져갈 수 없음: ${normalReq.error}`)
 
     // ── 재작업 종결: 복귀 8 / 폐기 2 ──
-    const reworkRow = (await prog.getReworkPendingList(tenantId)).find((x) => x.workOrderOperationId === w1.ops[1].id)
+    const reworkRow = (await (require("../src/lib/actions/process-progress.internal") as typeof import("../src/lib/actions/process-progress.internal")).getReworkPendingList(tenantId)).find((x) => x.workOrderOperationId === w1.ops[1].id)
     ok(!!reworkRow && reworkRow.canComplete, "재작업 대상 10 이 재작업 목록에 표시됨")
     const dup = await Promise.all([
       prog.completeRework({ reworkWipUnitId: reworkRow!.id, mergedQty: 8, scrapQty: 2 }),

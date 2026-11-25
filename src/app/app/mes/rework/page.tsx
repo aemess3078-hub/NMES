@@ -1,8 +1,9 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getReworkPendingList } from "@/lib/actions/process-progress.actions"
-import { getHolds, getHoldableWipUnits } from "@/lib/actions/wip-hold.actions"
+import { getReworkPendingList } from "@/lib/actions/process-progress.internal"
+import { getHolds } from "@/lib/actions/wip-hold.actions"
+import { getHoldableWipUnits } from "@/lib/actions/wip-hold.internal"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ReworkDataTable } from "./rework-data-table"
 import { HoldDataTable } from "./hold-data-table"

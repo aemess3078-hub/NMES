@@ -89,7 +89,7 @@ async function main() {
   const queueRow = async (opId: string) => (await pop.getPopWorkQueueRows(tenant.id)).find((r) => r.operationId === opId)
   const receiveFg = (woId: string, itemId: string, qty: number) =>
     fg.createFinishedGoodsReceiptAction({ workOrderId: woId, itemId, siteId: site.id, warehouseId: wh.id, receiptQty: qty })
-  const fgRow = async (woId: string) => (await fg.getWorkOrdersForReceipt(tenant.id)).find((r) => r.id === woId)
+  const fgRow = async (woId: string) => (await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getWorkOrdersForReceipt(tenant.id)).find((r) => r.id === woId)
 
   // ═══ S1: WO-2026-005 유형 — 품질검사(20) 외주 100 ═══════════════════════════════════════════
   const S1 = await mkWo("WO-S1", 100, ["CNC 밀링", "품질검사", "포장"])
@@ -162,12 +162,12 @@ async function main() {
     const row = await queueRow(S1.ops[2].id)
     assert.equal(row?.canWork, true)
     assert.equal((await fgRow(S1.wo.id))?.pendingQty ?? 0, 0, "후속공정 완료 전에는 입고 대상 아님")
-    assert.equal((await fg.getReceivableQtyByWorkOrder(tenant.id))[S1.wo.id], undefined, "P-8: 입고 가능 잔량 0 이면 목록 버튼 대상 아님")
+    assert.equal((await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getReceivableQtyByWorkOrder(tenant.id))[S1.wo.id], undefined, "P-8: 입고 가능 잔량 0 이면 목록 버튼 대상 아님")
     const r = await popRun(S1.ops[2].id, 100)
     assert.equal(r.success, true, r.error)
     assert.equal((await prisma.workOrder.findUniqueOrThrow({ where: { id: S1.wo.id } })).status, "COMPLETED")
     assert.equal((await fgRow(S1.wo.id))?.pendingQty, 100)
-    assert.equal((await fg.getReceivableQtyByWorkOrder(tenant.id))[S1.wo.id], 100, "P-8: 입고 가능 잔량 100 → 목록 입고 버튼 대상")
+    assert.equal((await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getReceivableQtyByWorkOrder(tenant.id))[S1.wo.id], 100, "P-8: 입고 가능 잔량 100 → 목록 입고 버튼 대상")
     assert.equal((await receiveFg(S1.wo.id, item.id, 100)).ok, true)
     assert.equal((await receiveFg(S1.wo.id, item.id, 1)).ok, false)
     const lot = await prisma.finishedGoodsReceipt.findFirstOrThrow({ where: { workOrderId: S1.wo.id }, include: { lot: true } })
@@ -350,9 +350,9 @@ async function main() {
   })
 
   await t("P-8 작업지시 목록 '입고' 버튼 기준: 실제 입고 가능 잔량(pendingQty) > 0 인 작업지시만 — 입고 화면 계산과 항상 일치", async () => {
-    const map = await fg.getReceivableQtyByWorkOrder(tenant.id)
+    const map = await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getReceivableQtyByWorkOrder(tenant.id)
     const wos = await prisma.workOrder.findMany({ where: { tenantId: tenant.id }, select: { id: true, orderNo: true } })
-    const rows = await fg.getWorkOrdersForReceipt(tenant.id)
+    const rows = await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getWorkOrdersForReceipt(tenant.id)
     let withQty = 0
     for (const wo of wos) {
       const row = rows.find((r) => r.id === wo.id)

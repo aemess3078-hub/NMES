@@ -1,50 +1,14 @@
 "use server"
 
+
 import { prisma } from "@/lib/db/prisma"
 import { generateMaterialReceiptLotNoRuleAware } from "@/lib/lot-numbering/rule-aware"
 import { revalidatePath } from "next/cache"
 import { requireLogin, requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { buildForwardTree, buildBackwardTree, type LotWithDetails, type LotGenealogyNode, type CreateLotInput } from "./lot.internal"
+export type { LotWithDetails, LotGenealogyNode, CreateLotInput } from "./lot.internal"
 
-// ─── Types ────────────────────────────────────────────────────────────────────
 
-export type LotWithDetails = {
-  id: string
-  tenantId: string
-  itemId: string
-  lotNo: string
-  status: string
-  qty: any // Decimal (from InventoryBalance total, computed)
-  manufactureDate: Date | null
-  expiryDate: Date | null
-  createdAt: Date
-  item: {
-    id: string
-    code: string
-    name: string
-    itemType: string
-    uom: string
-    categoryId: string | null
-  }
-}
-
-export type LotGenealogyNode = {
-  id: string
-  lotNo: string
-  itemName: string
-  itemCode: string
-  status: string
-  qty: any
-  relationType: string | null // LotGenealogyRelation enum (루트는 null)
-  children?: LotGenealogyNode[]
-}
-
-export type CreateLotInput = {
-  itemId: string
-  lotNo: string
-  qty: number
-  manufactureDate?: string | null
-  expiryDate?: string | null
-}
 
 // ─── LOT 전체 조회 ────────────────────────────────────────────────────────────
 
@@ -96,6 +60,7 @@ export async function getLots(): Promise<LotWithDetails[]> {
   }) as LotWithDetails[]
 }
 
+
 // ─── LOT 생성 ─────────────────────────────────────────────────────────────────
 
 export async function createLot(data: CreateLotInput, tenantId: string) {
@@ -121,6 +86,7 @@ export async function createLot(data: CreateLotInput, tenantId: string) {
   revalidatePath("/app/mes/lot")
 }
 
+
 // ─── LOT 상태 변경 ────────────────────────────────────────────────────────────
 
 export async function updateLotStatus(id: string, status: string) {
@@ -131,6 +97,7 @@ export async function updateLotStatus(id: string, status: string) {
   })
   revalidatePath("/app/mes/lot")
 }
+
 
 // ─── LOT 번호 자동 생성 ───────────────────────────────────────────────────────
 
@@ -159,97 +126,6 @@ export async function generateLotNo(itemId: string, tenantId: string): Promise<s
   })
 }
 
-// ─── 재귀 정추적 헬퍼 ─────────────────────────────────────────────────────────
-
-async function buildForwardTree(
-  lotId: string,
-  depth: number = 0
-): Promise<LotGenealogyNode> {
-  const lot = await prisma.lot.findUnique({
-    where: { id: lotId },
-    include: { item: true },
-  })
-  if (!lot) throw new Error(`LOT not found: ${lotId}`)
-
-  const totalQty = await prisma.inventoryBalance
-    .aggregate({
-      where: { lotId },
-      _sum: { qtyOnHand: true },
-    })
-    .then((r) => Number(r._sum.qtyOnHand ?? 0))
-
-  const node: LotGenealogyNode = {
-    id: lot.id,
-    lotNo: lot.lotNo,
-    itemName: lot.item.name,
-    itemCode: lot.item.code,
-    status: lot.status,
-    qty: totalQty,
-    relationType: null,
-    children: [],
-  }
-
-  if (depth >= 10) return node
-
-  const genealogies = await prisma.lotGenealogy.findMany({
-    where: { parentLotId: lotId },
-    include: { childLot: { include: { item: true } } },
-  })
-
-  for (const g of genealogies) {
-    const childNode = await buildForwardTree(g.childLotId, depth + 1)
-    childNode.relationType = g.relationType
-    node.children!.push(childNode)
-  }
-
-  return node
-}
-
-// ─── 재귀 역추적 헬퍼 ─────────────────────────────────────────────────────────
-
-async function buildBackwardTree(
-  lotId: string,
-  depth: number = 0
-): Promise<LotGenealogyNode> {
-  const lot = await prisma.lot.findUnique({
-    where: { id: lotId },
-    include: { item: true },
-  })
-  if (!lot) throw new Error(`LOT not found: ${lotId}`)
-
-  const totalQty = await prisma.inventoryBalance
-    .aggregate({
-      where: { lotId },
-      _sum: { qtyOnHand: true },
-    })
-    .then((r) => Number(r._sum.qtyOnHand ?? 0))
-
-  const node: LotGenealogyNode = {
-    id: lot.id,
-    lotNo: lot.lotNo,
-    itemName: lot.item.name,
-    itemCode: lot.item.code,
-    status: lot.status,
-    qty: totalQty,
-    relationType: null,
-    children: [],
-  }
-
-  if (depth >= 10) return node
-
-  const genealogies = await prisma.lotGenealogy.findMany({
-    where: { childLotId: lotId },
-    include: { parentLot: { include: { item: true } } },
-  })
-
-  for (const g of genealogies) {
-    const parentNode = await buildBackwardTree(g.parentLotId, depth + 1)
-    parentNode.relationType = g.relationType
-    node.children!.push(parentNode)
-  }
-
-  return node
-}
 
 // ─── 정추적 (Forward): 이 LOT → 자식 LOT들 ──────────────────────────────────
 
@@ -258,12 +134,14 @@ export async function getLotForwardTrace(lotId: string): Promise<LotGenealogyNod
   return buildForwardTree(lotId, 0)
 }
 
+
 // ─── 역추적 (Backward): 이 LOT ← 부모 LOT들 ─────────────────────────────────
 
 export async function getLotBackwardTrace(lotId: string): Promise<LotGenealogyNode> {
   await requireResourceReadAccess("LOT")
   return buildBackwardTree(lotId, 0)
 }
+
 
 // ─── LOT 검색 (Traceability 검색용) ──────────────────────────────────────────
 
@@ -275,32 +153,5 @@ export async function searchLotByNo(lotNo: string, tenantId: string) {
       lotNo: { contains: lotNo },
     },
     include: { item: true },
-  })
-}
-
-// ─── 품목 목록 (LOT 전용) ─────────────────────────────────────────────────────
-
-export async function getItemsForLot() {
-  return prisma.item.findMany({
-    select: {
-      id: true,
-      code: true,
-      name: true,
-      spec: true,
-      itemType: true,
-      uom: true,
-      categoryId: true,
-    },
-    where: { status: "ACTIVE" },
-    orderBy: { code: "asc" },
-  })
-}
-
-// ─── 사이트 목록 (LOT 전용) ───────────────────────────────────────────────────
-
-export async function getSitesForLot() {
-  return prisma.site.findMany({
-    select: { id: true, code: true, name: true },
-    orderBy: { name: "asc" },
   })
 }

@@ -1,5 +1,6 @@
 "use server"
 
+
 import { prisma } from "@/lib/db/prisma"
 import { generateAgentKey, hashAgentKey, keepLegacyKeyEnabled, legacyKeyPlaceholder } from "@/lib/ncwatch/auth"
 import {
@@ -12,178 +13,10 @@ import {
 import { revalidatePath } from "next/cache"
 import { requireDeveloper } from "@/lib/auth"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
+import { normalizeMachineName, resolveNcwatchSiteId, NCWATCH_GATEWAY_NAME, NCWATCH_DEFAULT_TAGS, ensureNcwatchConnectionAndDefaultTags, type EdgeGatewayRow, type EquipmentConnectionRow, type DataTagRow, type NcwatchMappingStatus, type NcwatchMappingRow, type CreateGatewayInput, type UpdateGatewayInput, type CreateConnectionInput, type UpdateConnectionInput, type CreateTagInput, type UpdateTagInput, type UpsertNcwatchMappingInput, type NcwatchDefaultTagDefinition, type CopyTagConflictMode, type CopyEquipmentTagsInput, type CopyEquipmentTagResult } from "./equipment-integration.internal"
+export type { EdgeGatewayRow, EquipmentConnectionRow, DataTagRow, NcwatchMappingStatus, NcwatchMappingRow, CreateGatewayInput, UpdateGatewayInput, CreateConnectionInput, UpdateConnectionInput, CreateTagInput, UpdateTagInput, UpsertNcwatchMappingInput, CopyTagConflictMode, CopyEquipmentTagsInput, CopyEquipmentTagResult } from "./equipment-integration.internal"
 
-// ─── Types ────────────────────────────────────────────────────────────────────
 
-export type EdgeGatewayRow = {
-  id: string
-  tenantId: string
-  siteId: string
-  name: string
-  description: string | null
-  status: GatewayStatus
-  lastHeartbeat: Date | null
-  createdAt: Date
-  updatedAt: Date
-  site: { id: string; code: string; name: string }
-  _count: { connections: number }
-}
-
-export type EquipmentConnectionRow = {
-  id: string
-  equipmentId: string
-  gatewayId: string
-  protocol: ConnectionProtocol
-  host: string | null
-  port: number | null
-  config: any
-  isActive: boolean
-  createdAt: Date
-  updatedAt: Date
-  equipment: { id: string; code: string; name: string }
-  gateway: { id: string; name: string }
-  _count: { tags: number }
-}
-
-export type DataTagRow = {
-  id: string
-  connectionId: string
-  tagCode: string
-  displayName: string
-  dataType: TagDataType
-  unit: string | null
-  category: TagCategory
-  plcAddress: string
-  scaleFactor: number | null
-  offset: number | null
-  samplingMs: number
-  deadband: number | null
-  isActive: boolean
-  createdAt: Date
-  updatedAt: Date
-  connection: {
-    id: string
-    protocol: ConnectionProtocol
-    equipment: { id: string; code: string; name: string }
-    gateway: { id: string; name: string }
-  }
-}
-
-export type NcwatchMappingStatus = "MAPPED" | "UNMAPPED" | "INACTIVE"
-
-export type NcwatchMappingRow = {
-  id: string | null
-  tenantId: string
-  siteId: string | null
-  machineName: string
-  equipmentId: string | null
-  equipment: { id: string; code: string; name: string } | null
-  isActive: boolean
-  memo: string | null
-  status: NcwatchMappingStatus
-  statusCode: number | null
-  statusLabel: string | null
-  lastReceivedAt: Date | null
-  lastSyncResult: string | null
-  lastSyncMessage: string | null
-  lastSyncAt: Date | null
-  createdAt: Date | null
-  updatedAt: Date | null
-}
-
-// ─── Input Types ──────────────────────────────────────────────────────────────
-
-export type CreateGatewayInput = {
-  siteId: string
-  name: string
-  description?: string | null
-}
-
-export type UpdateGatewayInput = {
-  name?: string
-  description?: string | null
-  status?: GatewayStatus
-}
-
-export type CreateConnectionInput = {
-  equipmentId: string
-  gatewayId: string
-  protocol: ConnectionProtocol
-  host?: string | null
-  port?: number | null
-  config?: Prisma.InputJsonValue | null
-}
-
-export type UpdateConnectionInput = {
-  protocol?: ConnectionProtocol
-  host?: string | null
-  port?: number | null
-  config?: Prisma.InputJsonValue | null
-}
-
-export type CreateTagInput = {
-  connectionId: string
-  tagCode: string
-  displayName: string
-  dataType: TagDataType
-  unit?: string | null
-  category: TagCategory
-  plcAddress: string
-  scaleFactor?: number | null
-  offset?: number | null
-  samplingMs?: number
-  deadband?: number | null
-}
-
-export type UpdateTagInput = {
-  displayName?: string
-  dataType?: TagDataType
-  unit?: string | null
-  category?: TagCategory
-  plcAddress?: string
-  scaleFactor?: number | null
-  offset?: number | null
-  samplingMs?: number
-  deadband?: number | null
-}
-
-export type UpsertNcwatchMappingInput = {
-  id?: string | null
-  machineName: string
-  equipmentId?: string | null
-  isActive?: boolean
-  memo?: string | null
-}
-
-type NcwatchDefaultTagDefinition = {
-  tagCode: string
-  displayName: string
-  dataType: TagDataType
-  unit: string | null
-  category: TagCategory
-  plcAddress: string
-  isVisible: boolean
-  isPrimary: boolean
-  displayOrder: number
-}
-
-export type CopyTagConflictMode = "SKIP" | "UPDATE" | "REPLACE"
-
-export type CopyEquipmentTagsInput = {
-  sourceEquipmentId: string
-  targetEquipmentIds: string[]
-  conflictMode: CopyTagConflictMode
-}
-
-export type CopyEquipmentTagResult = {
-  equipmentId: string
-  equipmentCode: string
-  equipmentName: string
-  added: number
-  updated: number
-  skipped: number
-  deleted: number
-}
 
 // ─── EdgeGateway CRUD ─────────────────────────────────────────────────────────
 
@@ -211,12 +44,18 @@ export async function getGateways(_tenantId: string): Promise<EdgeGatewayRow[]> 
   return rows
 }
 
+
 export async function createGateway(
   data: CreateGatewayInput,
   _tenantId?: string
-): Promise<{ id: string; apiKey: string }> {
+): Promise<{ id: string; apiKey: string } | { error: string }> {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "CREATE")
   const actor = await requireDeveloper()
+  // 롤백 보호 기간(NCWATCH_KEEP_LEGACY_KEY)에는 새 게이트웨이를 만들지 않는다: 구버전 앱은 새 게이트웨이의 실제 키를 인증하지 못해
+  // 롤백하면 새 게이트웨이만 401 이 된다. 보호 기간(기본 14일)이 끝난 뒤 등록한다.
+  if (keepLegacyKeyEnabled()) {
+    return { error: "롤백 보호 기간에는 새 게이트웨이를 등록할 수 없습니다. 보호 기간이 끝난 뒤 등록해 주세요." }
+  }
   const scopedTenantId = actor.tenantId
   const site = await prisma.site.findFirst({
     where: { id: data.siteId, tenantId: scopedTenantId },
@@ -234,7 +73,7 @@ export async function createGateway(
       description: data.description ?? null,
       status: "OFFLINE",
       apiKeyHash: hashAgentKey(apiKey),
-      // 롤백 보호 기간에는 구버전이 NULL 을 읽다 오류 나지 않도록 실제 키가 아닌 자리표시 값을 둔다.
+      // 보호 기간에는 등록이 막혀 있어 여기까지 오지 않는다(위 검사). 방어적으로 자리표시 값을 유지한다.
       ...(keepLegacyKeyEnabled() ? { apiKey: legacyKeyPlaceholder() } : {}),
     },
     select: { id: true },
@@ -242,6 +81,7 @@ export async function createGateway(
   revalidatePath("/app/mes/gateways")
   return { id: gateway.id, apiKey }
 }
+
 
 export async function updateGateway(id: string, data: UpdateGatewayInput) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "UPDATE")
@@ -263,6 +103,7 @@ export async function updateGateway(id: string, data: UpdateGatewayInput) {
   revalidatePath("/app/mes/gateways")
 }
 
+
 export async function deleteGateway(id: string) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "DELETE")
   const actor = await requireDeveloper()
@@ -281,6 +122,7 @@ export async function deleteGateway(id: string) {
   await prisma.edgeGateway.delete({ where: { id } })
   revalidatePath("/app/mes/gateways")
 }
+
 
 // ─── EquipmentConnection CRUD ─────────────────────────────────────────────────
 
@@ -301,6 +143,7 @@ export async function getConnections(
   })
   return rows.filter((row) => row.protocol !== "NCWATCH_AGENT") as any
 }
+
 
 export async function createConnection(data: CreateConnectionInput) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "CREATE")
@@ -342,6 +185,7 @@ export async function createConnection(data: CreateConnectionInput) {
   revalidatePath("/app/mes/equipment-connections")
 }
 
+
 export async function updateConnection(
   id: string,
   data: UpdateConnectionInput
@@ -366,6 +210,7 @@ export async function updateConnection(
   revalidatePath("/app/mes/equipment-connections")
 }
 
+
 export async function deleteConnection(id: string) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "DELETE")
   const actor = await requireDeveloper()
@@ -383,6 +228,7 @@ export async function deleteConnection(id: string) {
   revalidatePath("/app/mes/equipment-connections")
 }
 
+
 export async function toggleConnectionActive(id: string, isActive: boolean) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "UPDATE")
   const actor = await requireDeveloper()
@@ -399,288 +245,6 @@ export async function toggleConnectionActive(id: string, isActive: boolean) {
   revalidatePath("/app/mes/equipment-connections")
 }
 
-// ─── NCWatch Agent Mapping CRUD ────────────────────────────────────────────────
-
-function normalizeMachineName(machineName: string) {
-  return machineName.trim()
-}
-
-async function resolveNcwatchSiteId(
-  tenantId: string,
-  machineName: string,
-  equipmentId?: string | null
-) {
-  if (equipmentId) {
-    const equipment = await prisma.equipment.findFirst({
-      where: { id: equipmentId, tenantId },
-      select: { siteId: true },
-    })
-    if (!equipment) throw new Error("선택한 MES 설비를 찾을 수 없습니다.")
-    return equipment.siteId
-  }
-
-  const status = await prisma.ncwatchStatus.findUnique({
-    where: { tenantId_machineName: { tenantId, machineName } },
-    select: { siteId: true },
-  })
-  return status?.siteId ?? null
-}
-
-const NCWATCH_GATEWAY_NAME = "NCWatch Agent"
-
-const NCWATCH_DEFAULT_TAGS: NcwatchDefaultTagDefinition[] = [
-  // ── 카드 요약(상위 6개) ──────────────────────────────────────────
-  {
-    tagCode: "STATUS",
-    displayName: "운전 상태",
-    dataType: "STRING",
-    unit: null,
-    category: "STATUS",
-    plcAddress: "statusLabel",
-    isVisible: true,
-    isPrimary: true,
-    displayOrder: 10,
-  },
-  {
-    tagCode: "PROGRAM_NAME",
-    displayName: "가공 프로그램",
-    dataType: "STRING",
-    unit: null,
-    category: "PROCESS",
-    plcAddress: "programName",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 20,
-  },
-  {
-    tagCode: "MODE",
-    displayName: "운전 모드",
-    dataType: "STRING",
-    unit: null,
-    category: "STATUS",
-    plcAddress: "modeCode",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 30,
-  },
-  {
-    tagCode: "SPINDLE_SPEED",
-    displayName: "주축 회전수",
-    dataType: "INT",
-    unit: "rpm",
-    category: "PROCESS",
-    plcAddress: "spindleSpeed",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 40,
-  },
-  {
-    tagCode: "FEED_RATE",
-    displayName: "이송 속도",
-    dataType: "INT",
-    unit: "mm/min",
-    category: "PROCESS",
-    plcAddress: "feedRate",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 50,
-  },
-  {
-    tagCode: "PART_COUNT",
-    displayName: "생산 수량",
-    dataType: "INT",
-    unit: "ea",
-    category: "COUNTER",
-    plcAddress: "partCount",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 60,
-  },
-  // ── 파라미터 상세(카드 외, 파라미터보기에서 노출) ────────────────
-  {
-    tagCode: "TOOL_NO",
-    displayName: "공구 번호",
-    dataType: "STRING",
-    unit: null,
-    category: "STATUS",
-    plcAddress: "toolNo",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 70,
-  },
-  {
-    tagCode: "RATIO",
-    displayName: "진행률",
-    dataType: "FLOAT",
-    unit: "%",
-    category: "PROCESS",
-    plcAddress: "ratio",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 80,
-  },
-  {
-    tagCode: "BLOCK_NUMBER",
-    displayName: "블록 번호",
-    dataType: "INT",
-    unit: null,
-    category: "PROCESS",
-    plcAddress: "blockNumber",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 90,
-  },
-  {
-    tagCode: "O_NUMBER",
-    displayName: "프로젝트 번호",
-    dataType: "STRING",
-    unit: null,
-    category: "PROCESS",
-    plcAddress: "oNumber",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 100,
-  },
-  {
-    tagCode: "ALARM_MESSAGE",
-    displayName: "알람 메시지",
-    dataType: "STRING",
-    unit: null,
-    category: "ALARM",
-    plcAddress: "alarmMessage",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 110,
-  },
-  {
-    tagCode: "POS_X",
-    displayName: "X축 위치",
-    dataType: "FLOAT",
-    unit: "mm",
-    category: "PROCESS",
-    plcAddress: "positionX",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 120,
-  },
-  {
-    tagCode: "POS_Y",
-    displayName: "Y축 위치",
-    dataType: "FLOAT",
-    unit: "mm",
-    category: "PROCESS",
-    plcAddress: "positionY",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 130,
-  },
-  {
-    tagCode: "POS_Z",
-    displayName: "Z축 위치",
-    dataType: "FLOAT",
-    unit: "mm",
-    category: "PROCESS",
-    plcAddress: "positionZ",
-    isVisible: true,
-    isPrimary: false,
-    displayOrder: 140,
-  },
-  {
-    tagCode: "ALARM_CODE",
-    displayName: "알람 코드",
-    dataType: "STRING",
-    unit: null,
-    category: "ALARM",
-    plcAddress: "alarmCode",
-    isVisible: false,
-    isPrimary: false,
-    displayOrder: 150,
-  },
-]
-
-async function ensureNcwatchConnectionAndDefaultTags(
-  tenantId: string,
-  equipmentId: string,
-  machineName: string
-) {
-  const equipment = await prisma.equipment.findFirst({
-    where: { id: equipmentId, tenantId },
-    select: { id: true, siteId: true },
-  })
-  if (!equipment) throw new Error("선택한 MES 설비를 찾을 수 없습니다.")
-
-  const gateway =
-    (await prisma.edgeGateway.findFirst({
-      where: { tenantId, siteId: equipment.siteId, name: NCWATCH_GATEWAY_NAME },
-      select: { id: true },
-    })) ??
-    (await prisma.edgeGateway.create({
-      data: {
-        tenantId,
-        siteId: equipment.siteId,
-        name: NCWATCH_GATEWAY_NAME,
-        description: "Virtual gateway for NCWatch Agent push integration",
-        status: "OFFLINE",
-      },
-      select: { id: true },
-    }))
-
-  const connection = await prisma.equipmentConnection.upsert({
-    where: {
-      equipmentId_gatewayId: {
-        equipmentId,
-        gatewayId: gateway.id,
-      },
-    },
-    update: {
-      protocol: "NCWATCH_AGENT",
-      isActive: true,
-      host: null,
-      port: null,
-      config: { machineName },
-    },
-    create: {
-      equipmentId,
-      gatewayId: gateway.id,
-      protocol: "NCWATCH_AGENT",
-      host: null,
-      port: null,
-      config: { machineName },
-      isActive: true,
-    },
-    select: { id: true },
-  })
-
-  await Promise.all(
-    NCWATCH_DEFAULT_TAGS.map((tag) =>
-      prisma.dataTag.upsert({
-        where: {
-          connectionId_tagCode: {
-            connectionId: connection.id,
-            tagCode: tag.tagCode,
-          },
-        },
-        update: {},
-        create: {
-          connectionId: connection.id,
-          tagCode: tag.tagCode,
-          displayName: tag.displayName,
-          dataType: tag.dataType,
-          unit: tag.unit,
-          category: tag.category,
-          plcAddress: tag.plcAddress,
-          samplingMs: 10000,
-          isActive: true,
-          isEnabled: true,
-          isVisible: tag.isVisible,
-          isPrimary: tag.isPrimary,
-          displayOrder: tag.displayOrder,
-          source: "NCWATCH",
-        },
-      })
-    )
-  )
-}
 
 export async function getNcwatchMappings(
   tenantId: string
@@ -764,6 +328,7 @@ export async function getNcwatchMappings(
       }
     })
 }
+
 
 export async function upsertNcwatchMapping(input: UpsertNcwatchMappingInput) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "UPDATE")
@@ -853,6 +418,7 @@ export async function upsertNcwatchMapping(input: UpsertNcwatchMappingInput) {
   revalidatePath("/app/mes/equipment-connections")
 }
 
+
 export async function unmapNcwatchMapping(id: string) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "UPDATE")
   const actor = await requireDeveloper()
@@ -883,6 +449,7 @@ export async function unmapNcwatchMapping(id: string) {
 
   revalidatePath("/app/mes/equipment-connections")
 }
+
 
 export async function toggleNcwatchMappingActive(id: string, isActive: boolean) {
   await requireResourcePermission("EQUIPMENT_CONNECTION", "UPDATE")
@@ -915,6 +482,7 @@ export async function toggleNcwatchMappingActive(id: string, isActive: boolean) 
   revalidatePath("/app/mes/equipment-connections")
 }
 
+
 // ─── DataTag CRUD ─────────────────────────────────────────────────────────────
 
 export async function getTags(tenantId: string): Promise<DataTagRow[]> {
@@ -944,6 +512,7 @@ export async function getTags(tenantId: string): Promise<DataTagRow[]> {
     deadband:    tag.deadband    !== null ? Number(tag.deadband)    : null,
   }))
 }
+
 
 export async function createTag(data: CreateTagInput) {
   await requireResourcePermission("TAG_MANAGEMENT", "CREATE")
@@ -983,6 +552,7 @@ export async function createTag(data: CreateTagInput) {
   revalidatePath("/app/mes/tags")
 }
 
+
 export async function updateTag(id: string, data: UpdateTagInput) {
   await requireResourcePermission("TAG_MANAGEMENT", "UPDATE")
   const actor = await requireDeveloper()
@@ -1009,6 +579,7 @@ export async function updateTag(id: string, data: UpdateTagInput) {
   revalidatePath("/app/mes/tags")
 }
 
+
 export async function deleteTag(id: string) {
   await requireResourcePermission("TAG_MANAGEMENT", "DELETE")
   const actor = await requireDeveloper()
@@ -1023,6 +594,7 @@ export async function deleteTag(id: string) {
   await prisma.dataTag.delete({ where: { id } })
   revalidatePath("/app/mes/tags")
 }
+
 
 export async function toggleTagActive(id: string, isActive: boolean) {
   await requireResourcePermission("TAG_MANAGEMENT", "UPDATE")
@@ -1039,6 +611,7 @@ export async function toggleTagActive(id: string, isActive: boolean) {
   })
   revalidatePath("/app/mes/tags")
 }
+
 
 export async function copyEquipmentTags(
   input: CopyEquipmentTagsInput
@@ -1181,52 +754,4 @@ export async function copyEquipmentTags(
 
   revalidatePath("/app/mes/tags")
   return result
-}
-
-// ─── Lookup Helpers ───────────────────────────────────────────────────────────
-
-export async function getSitesForGateway(tenantId: string) {
-  return prisma.site.findMany({
-    where: { tenantId },
-    select: { id: true, code: true, name: true },
-    orderBy: { name: "asc" },
-  })
-}
-
-export async function getEquipmentsForConnection(tenantId: string) {
-  return prisma.equipment.findMany({
-    where: { tenantId, status: "ACTIVE" },
-    select: {
-      id: true,
-      code: true,
-      name: true,
-      workCenter: { select: { name: true } },
-    },
-    orderBy: { code: "asc" },
-  })
-}
-
-export async function getGatewaysForConnection(tenantId: string) {
-  return prisma.edgeGateway.findMany({
-    where: { tenantId },
-    select: { id: true, name: true, status: true },
-    orderBy: { name: "asc" },
-  })
-}
-
-export async function getConnectionsForTag(tenantId: string) {
-  return prisma.equipmentConnection.findMany({
-    where: {
-      equipment: { tenantId },
-      isActive: true,
-    },
-    select: {
-      id: true,
-      protocol: true,
-      equipment: { select: { id: true, code: true, name: true } },
-      gateway: { select: { name: true } },
-      _count: { select: { tags: true } },
-    },
-    orderBy: { equipment: { code: "asc" } },
-  })
 }

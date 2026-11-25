@@ -1,11 +1,8 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import {
-  searchWorkOrdersForIssue,
-  getMaterialIssueSummary,
-  getWarehousesWithStock,
-} from "@/lib/actions/material-issue.actions"
+import { searchWorkOrdersForIssue, getMaterialIssueSummary } from "@/lib/actions/material-issue.actions"
+import { getWarehousesWithStock } from "@/lib/actions/material-issue.internal"
 import { MaterialIssueTable } from "./material-issue-table"
 import { IssueImportButton } from "./issue-import-button"
 

@@ -1,4 +1,4 @@
-import { getBusinessPartners } from "@/lib/actions/business-partner.actions"
+import { getBusinessPartners } from "@/lib/actions/business-partner.internal"
 import { PartnerDataTable } from "../business-partners/partner-data-table"
 
 export const dynamic = "force-dynamic"

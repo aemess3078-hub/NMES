@@ -1,13 +1,7 @@
 export const dynamic = "force-dynamic"
 
-import {
-  getProjectOrders,
-  getProjectOrderSites,
-  getProjectOrderCustomers,
-  getProjectOrderItems,
-  getProjectOrderAssignableUsers,
-  getProjectOrderSalesOrders,
-} from "@/lib/actions/project-order.actions"
+import { getProjectOrders, getProjectOrderSalesOrders } from "@/lib/actions/project-order.actions"
+import { getProjectOrderSites, getProjectOrderCustomers, getProjectOrderItems, getProjectOrderAssignableUsers } from "@/lib/actions/project-order.internal"
 import { ProjectOrderDataTable } from "./project-order-data-table"
 
 export default async function ProjectOrdersPage() {

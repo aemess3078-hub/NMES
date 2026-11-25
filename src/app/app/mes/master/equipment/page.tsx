@@ -1,8 +1,5 @@
-import {
-  getEquipmentsWithDetails,
-  getSitesForEquipment,
-  getWorkCentersForEquipment,
-} from "@/lib/actions/equipment.actions"
+import { getWorkCentersForEquipment } from "@/lib/actions/equipment.actions"
+import { getEquipmentsWithDetails, getSitesForEquipment } from "@/lib/actions/equipment.internal"
 import { EquipmentDataTable } from "./equipment-data-table"
 
 export const dynamic = "force-dynamic"

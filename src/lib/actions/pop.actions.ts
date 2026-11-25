@@ -1,5 +1,6 @@
 "use server"
 
+import { getErrorMessage } from "@/lib/utils"
 import { prisma } from "@/lib/db/prisma"
 import { OperationStatus, Prisma, WipUnitStatus, WorkOrderStatus } from "@prisma/client"
 import { revalidatePath } from "next/cache"
@@ -345,7 +346,7 @@ export async function popLogin(
       return { throttled: true, retryAfterSeconds: Math.ceil(IP_FAIL_WINDOW_MS / 1000) }
     }
   } catch (e) {
-    console.error("[popLogin] throttle check failed:", e instanceof Error ? e.message : "unknown error")
+    console.error("[popLogin] throttle check failed:", getErrorMessage(e))
   }
 
   // PIN 형식 검증
@@ -358,7 +359,7 @@ export async function popLogin(
   try {
     popPinFingerprint = createPopPinFingerprint(effectiveTenantId, pin)
   } catch (e) {
-    console.error("[popLogin] fingerprint error:", e instanceof Error ? e.message : "unknown error")
+    console.error("[popLogin] fingerprint error:", getErrorMessage(e))
     return null
   }
 
@@ -899,7 +900,7 @@ export async function submitProductionResult(
       toScaledQty(reworkQty, "재작업수량", { allowZero: true }),
     ])
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "수량 형식이 올바르지 않습니다." }
+    return { success: false, error: getErrorMessage(e) }
   }
 
   if (totalScaled <= ZERO_QTY) {
@@ -927,7 +928,7 @@ export async function submitProductionResult(
       try {
         detailSumScaled += toScaledQty(detail.qty, "불량코드 수량")
       } catch (e) {
-        return { success: false, error: e instanceof Error ? e.message : "불량코드 수량 형식이 올바르지 않습니다." }
+        return { success: false, error: getErrorMessage(e) }
       }
     }
     const defectScaled = toScaledQty(defectQty, "불량수량")
@@ -1388,7 +1389,7 @@ export async function submitProductionResult(
     revalidatePath("/app/mes/production-plan")
     return { success: true, isCompleted }
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "오류가 발생했습니다." }
+    return { success: false, error: getErrorMessage(e) }
   }
 }
 
@@ -1546,7 +1547,7 @@ export async function startOperation(
     revalidatePath("/app/mes/production-plan")
     return { success: true }
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "오류가 발생했습니다." }
+    return { success: false, error: getErrorMessage(e) }
   }
 }
 
@@ -1604,7 +1605,7 @@ export async function updateOperationStatus(
   try {
     assertDirectOperationStatusRequestAllowed(operation.status, status)
   } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : "오류가 발생했습니다." }
+    return { success: false, error: getErrorMessage(error) }
   }
   return startOperation(operationId)
 }

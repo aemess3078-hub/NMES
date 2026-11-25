@@ -86,7 +86,7 @@ async function main() {
     await prisma.tagSnapshot.create({ data: { tagId: tag.id, value: "가동", timestamp: new Date("2026-12-01T00:05:00Z") } })
     await prisma.tagCurrentValue.create({ data: { tagId: tag.id, value: "가동", timestamp: new Date("2026-12-01T00:09:30Z") } })
     await prisma.equipmentEvent.create({ data: { equipmentId: eq.id, eventType: "RUN", startedAt: new Date("2026-12-01T00:05:00Z") } })
-    for (const fn of [monitor.getEquipmentMonitorData, monitor.getEquipmentMonitorLive]) {
+    for (const fn of [(require("../src/lib/actions/equipment-monitor.internal") as typeof import("../src/lib/actions/equipment-monitor.internal")).getEquipmentMonitorData, monitor.getEquipmentMonitorLive]) {
       const rows = await fn()
       const row = rows.find((r) => r.code === "EQ-MON")
       assert.ok(row, "설비 행")

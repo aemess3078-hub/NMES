@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { getProjectProgressList } from "@/lib/actions/project-stage.actions"
-import { getOpenProjectIssueCounts } from "@/lib/actions/project-issue.actions"
+import { getOpenProjectIssueCounts } from "@/lib/actions/project-issue.internal"
 import { ProjectProgressDataTable } from "./project-progress-data-table"
 
 export default async function ProjectProgressPage() {

@@ -1,4 +1,4 @@
-import { getBoms, getItemsForBom, getComponentItems } from "@/lib/actions/bom.actions"
+import { getBoms, getItemsForBom, getComponentItems } from "@/lib/actions/bom.internal"
 import { BomDataTable } from "./bom-data-table"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 import { getTenantId } from "@/lib/auth"

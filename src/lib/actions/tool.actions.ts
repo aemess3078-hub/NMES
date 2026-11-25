@@ -5,7 +5,7 @@ import { requireRole, getTenantId } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { getErrorMessage } from "@/lib/utils"
 import type { EquipmentStatus } from "@prisma/client"
-import { getRepairRequests, getDailyChecks } from "./equipment-management.actions"
+import { getRepairRequests, getDailyChecks } from "./equipment-management.internal"
 import {
   TOOL_TYPES,
   normalizeToolCode,

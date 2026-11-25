@@ -1,3 +1,4 @@
+import { getErrorMessage } from "@/lib/utils"
 import { NextRequest, NextResponse } from "next/server"
 import { requireRole, getTenantId } from "@/lib/auth"
 
@@ -112,7 +113,7 @@ export async function POST(req: NextRequest) {
     const publicUrl = `${supabaseUrl}/storage/v1/object/public/${BUCKET}/${storagePath}`
     return NextResponse.json({ url: publicUrl })
   } catch (err) {
-    const message = err instanceof Error ? err.message : "파일 업로드 중 오류가 발생했습니다."
+    const message = getErrorMessage(err)
     if (message === "UNAUTHORIZED" || message === "FORBIDDEN") {
       return NextResponse.json({ error: "업로드 권한이 없습니다." }, { status: 403 })
     }

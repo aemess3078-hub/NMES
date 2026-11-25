@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getItemPrices, getAllPartners } from "@/lib/actions/item-price.actions"
+import { getItemPrices } from "@/lib/actions/item-price.actions"
+import { getAllPartners } from "@/lib/actions/item-price.internal"
 import { getItemsForSales } from "@/lib/actions/sales-order.actions"
 import { ItemPriceDataTable } from "./item-price-data-table"
 

@@ -1,9 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import {
-  getProductionResults,
-} from "@/lib/actions/production-result.actions"
+import { getProductionResults } from "@/lib/actions/production-result.internal"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 import { ProductionResultDataTable } from "./production-result-data-table"
 

@@ -1,8 +1,6 @@
 import { notFound } from "next/navigation"
-import {
-  getTags,
-  getConnectionsForTag,
-} from "@/lib/actions/equipment-integration.actions"
+import { getTags } from "@/lib/actions/equipment-integration.actions"
+import { getConnectionsForTag } from "@/lib/actions/equipment-integration.internal"
 import { TagDataTable } from "./tag-data-table"
 import { getCurrentUser, getTenantId } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"

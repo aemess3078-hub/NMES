@@ -1,5 +1,5 @@
-import { getItemGroupsForManagement } from "@/lib/actions/item-group.actions"
-import { getItemCategoriesForManagement } from "@/lib/actions/item-category.actions"
+import { getItemGroupsForManagement } from "@/lib/actions/item-group.internal"
+import { getItemCategoriesForManagement } from "@/lib/actions/item-category.internal"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
 import { ItemGroupDataTable } from "./item-group-data-table"

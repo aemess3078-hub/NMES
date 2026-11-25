@@ -88,7 +88,7 @@ async function main() {
     })
     return { wo, root, child }
   }
-  const listRow = async (woId: string) => (await fg.getWorkOrdersForReceipt(tenant.id)).find((r) => r.id === woId)!
+  const listRow = async (woId: string) => (await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getWorkOrdersForReceipt(tenant.id)).find((r) => r.id === woId)!
   const receive = (woId: string, qty: number) =>
     fg.createFinishedGoodsReceiptAction({ workOrderId: woId, itemId: item.id, siteId: site.id, warehouseId: wh.id, receiptQty: qty })
 

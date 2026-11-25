@@ -9,6 +9,7 @@
  *    재공이 하나로 정해지지 않으면 추정하지 않고 오류로 알린다.
  *  - 등록은 화면의 개별 외주출고와 **같은 코드**(outsourcing-issue.server)를 쓴다 → 재공 상태·공정 완료·POP 실적·발주수량 초과 검증과 외주 LOT 추적(재공 이동 이력)을 우회하지 않는다.
  */
+import { getErrorMessage } from "@/lib/utils"
 import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
@@ -111,7 +112,7 @@ async function validateDocuments(tenantId: string, rows: RawImportRow[]): Promis
       try {
         await prepareWipIssue(tenantId, wip.id, order.id)
       } catch (e) {
-        issues.push({ rowNum, column: "외주발주번호", message: e instanceof Error ? e.message : "출고할 수 없는 조합입니다." })
+        issues.push({ rowNum, column: "외주발주번호", message: getErrorMessage(e) })
         continue
       }
       const seenOp = opOfItemInDoc.get(wip.itemId)

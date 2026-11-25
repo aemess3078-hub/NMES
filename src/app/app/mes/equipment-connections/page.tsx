@@ -1,10 +1,6 @@
 import { notFound } from "next/navigation"
-import {
-  getConnections,
-  getEquipmentsForConnection,
-  getGatewaysForConnection,
-  getNcwatchMappings,
-} from "@/lib/actions/equipment-integration.actions"
+import { getConnections, getNcwatchMappings } from "@/lib/actions/equipment-integration.actions"
+import { getEquipmentsForConnection, getGatewaysForConnection } from "@/lib/actions/equipment-integration.internal"
 import { EquipmentConnectionsClient } from "./equipment-connections-client"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"

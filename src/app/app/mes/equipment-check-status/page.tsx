@@ -1,7 +1,4 @@
-import {
-  getDailyCheckStatusData,
-  getEquipmentsForLMS,
-} from "@/lib/actions/equipment-management.actions"
+import { getDailyCheckStatusData, getEquipmentsForLMS } from "@/lib/actions/equipment-management.internal"
 import { CheckStatusClient } from "./check-status-client"
 
 export const dynamic = "force-dynamic"

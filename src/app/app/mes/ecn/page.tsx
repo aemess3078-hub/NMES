@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
-import { getECNs, getItemsForECN } from "@/lib/actions/ecn.actions"
+import { getECNs } from "@/lib/actions/ecn.actions"
+import { getItemsForECN } from "@/lib/actions/ecn.internal"
 import { ECNDataTable } from "./ecn-data-table"
 
 export const dynamic = "force-dynamic"

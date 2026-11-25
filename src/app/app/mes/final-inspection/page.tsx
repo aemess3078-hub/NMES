@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getWorkOrdersForReceipt } from "@/lib/actions/finished-goods.actions"
+import { getWorkOrdersForReceipt } from "@/lib/actions/finished-goods.internal"
 import { FinalInspectionDataTable } from "./final-inspection-data-table"
 
 export default async function FinalInspectionPage() {

@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { notFound } from "next/navigation"
-import { getCodeGroups } from "@/lib/actions/common-code.actions"
+import { getCodeGroups } from "@/lib/actions/common-code.internal"
 import { CommonCodeManager } from "./common-code-manager"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 import { getCurrentUser, getTenantId } from "@/lib/auth"

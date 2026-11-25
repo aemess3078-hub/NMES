@@ -1,67 +1,15 @@
 "use server"
 
+
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { revalidatePath } from "next/cache"
 import { checkDowntimeReasonReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
 import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
+import { GROUP_CODE, REVALIDATE, ensureGroup, type DowntimeReason, type DowntimeReasonInput, type DowntimeReasonDeleteCandidate, type BulkDeleteDowntimeReasonsResult } from "./downtime-reason.internal"
+export type { DowntimeReason, DowntimeReasonInput, DowntimeReasonDeleteCandidate, BulkDeleteDowntimeReasonsResult } from "./downtime-reason.internal"
 
-const GROUP_CODE = "DOWNTIME_REASON"
-const REVALIDATE  = "/app/mes/master/downtime-reasons"
 
-export type DowntimeReason = {
-  id:           string
-  code:         string
-  name:         string
-  description:  string | null
-  displayOrder: number
-  isActive:     boolean
-  createdAt:    Date
-  updatedAt:    Date
-}
-
-// CodeGroup이 없으면 upsert로 생성 후 groupId 반환
-async function ensureGroup(tenantId: string): Promise<string> {
-  const group = await prisma.codeGroup.upsert({
-    where:  { tenantId_groupCode: { tenantId, groupCode: GROUP_CODE } },
-    create: {
-      tenantId,
-      groupCode:   GROUP_CODE,
-      groupName:   "비가동사유",
-      description: "설비 비가동 발생 시 사용할 사유 기준정보",
-      isSystem:    true,
-      isActive:    true,
-    },
-    update: {},
-  })
-  return group.id
-}
-
-export async function getDowntimeReasons(): Promise<DowntimeReason[]> {
-  const tenantId = await getTenantId()
-  const group = await prisma.codeGroup.findUnique({
-    where:   { tenantId_groupCode: { tenantId, groupCode: GROUP_CODE } },
-    include: { codes: { orderBy: { displayOrder: "asc" } } },
-  })
-  return (group?.codes ?? []).map((c) => ({
-    id:           c.id,
-    code:         c.code,
-    name:         c.name,
-    description:  c.description,
-    displayOrder: c.displayOrder,
-    isActive:     c.isActive,
-    createdAt:    c.createdAt,
-    updatedAt:    c.updatedAt,
-  }))
-}
-
-export type DowntimeReasonInput = {
-  code:          string
-  name:          string
-  description?:  string | null
-  displayOrder?: number
-  isActive?:     boolean
-}
 
 export async function createDowntimeReason(data: DowntimeReasonInput) {
   await requireResourcePermission("EQUIPMENT_REPAIR", "CREATE")
@@ -97,6 +45,7 @@ export async function createDowntimeReason(data: DowntimeReasonInput) {
   revalidatePath(REVALIDATE)
 }
 
+
 export async function updateDowntimeReason(
   id:   string,
   data: Partial<Omit<DowntimeReasonInput, "code">>,
@@ -126,6 +75,7 @@ export async function updateDowntimeReason(
   revalidatePath(REVALIDATE)
 }
 
+
 export async function toggleDowntimeReasonActive(id: string, isActive: boolean) {
   await requireResourcePermission("EQUIPMENT_REPAIR", "UPDATE")
   const actor = await requireRole("OPERATOR")
@@ -152,13 +102,6 @@ export async function toggleDowntimeReasonActive(id: string, isActive: boolean) 
   revalidatePath(REVALIDATE)
 }
 
-export type DowntimeReasonDeleteCandidate = {
-  id: string
-  code: string
-  name: string
-  canDelete: boolean
-  reasons: string[]
-}
 
 /** 선택한 비가동사유들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckDowntimeReasonsForDelete(ids: string[]): Promise<DowntimeReasonDeleteCandidate[]> {
@@ -184,11 +127,6 @@ export async function bulkCheckDowntimeReasonsForDelete(ids: string[]): Promise<
   return ids.map((id) => byId.get(id)).filter((r): r is DowntimeReasonDeleteCandidate => Boolean(r))
 }
 
-export type BulkDeleteDowntimeReasonsResult = {
-  deleted: { id: string; code: string; name: string }[]
-  blocked: { id: string; code: string; name: string; reasons: string[] }[]
-  failed: { id: string; code: string; name: string; error: string }[]
-}
 
 /**
  * 선택한 비가동사유 중 삭제 가능한 항목만 삭제한다.

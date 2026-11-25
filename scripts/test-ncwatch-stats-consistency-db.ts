@@ -111,7 +111,7 @@ async function main() {
   })
 
   await t("S4 모니터링 화면 데이터(전체/경량)는 두 설비가 같은 값을 보여 준다", async () => {
-    for (const fn of [monitor.getEquipmentMonitorData, monitor.getEquipmentMonitorLive]) {
+    for (const fn of [(require("../src/lib/actions/equipment-monitor.internal") as typeof import("../src/lib/actions/equipment-monitor.internal")).getEquipmentMonitorData, monitor.getEquipmentMonitorLive]) {
       const rows = await fn()
       const a = rows.find((r) => r.code === "EQ-60S")!
       const b = rows.find((r) => r.code === "EQ-15M")!

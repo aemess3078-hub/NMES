@@ -1,7 +1,4 @@
-import {
-  getEquipmentCapacityStats,
-  getEquipmentOptions,
-} from "@/lib/actions/equipment-statistics.actions"
+import { getEquipmentCapacityStats, getEquipmentOptions } from "@/lib/actions/equipment-statistics.internal"
 import { CapacityClient } from "./capacity-client"
 import { Card, CardContent } from "@/components/ui/card"
 import { AlertTriangle, Cpu, Gauge, TrendingUp } from "lucide-react"

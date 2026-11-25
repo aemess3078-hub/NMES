@@ -1,4 +1,5 @@
-import { getKpiDashboardData, getKpiFilterOptions } from "@/lib/actions/kpi.actions"
+import { getKpiDashboardData } from "@/lib/actions/kpi.actions"
+import { getKpiFilterOptions } from "@/lib/actions/kpi.internal"
 import { KpiDashboardClient } from "./kpi-dashboard-client"
 
 export const dynamic = "force-dynamic"

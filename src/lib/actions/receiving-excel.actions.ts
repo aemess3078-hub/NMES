@@ -13,6 +13,7 @@
  *  - 입고는 줄마다 하나의 트랜잭션이다. 미리보기에서 줄 단위 검증(상태·잔량·LOT 정책·중복 LOT·창고)을 모두 마치므로 정상 문서는 끝까지 처리되지만,
  *    실행 중 다른 사용자가 같은 발주를 먼저 입고하는 경우처럼 중간에 실패하면 앞 줄은 입고된 채로 남고 그 사실과 "다시 올리면 남은 줄만 처리됨"을 안내한다.
  */
+import { getErrorMessage } from "@/lib/utils"
 import { createHash } from "node:crypto"
 import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
@@ -219,7 +220,7 @@ async function validateDocuments(tenantId: string, rows: RawImportRow[]): Promis
         assertWithinRemaining(cumulative, poItem.qty, poItem.receivedQty, poItem.item.uom)
         cumulativeByPoItem.set(poItem.id, cumulative)
       } catch (e) {
-        issues.push({ rowNum, column: "입고수량", message: e instanceof Error ? e.message : "입고 수량이 올바르지 않습니다." })
+        issues.push({ rowNum, column: "입고수량", message: getErrorMessage(e) })
         continue
       }
       const wh = warehouses.find((w) => w.code === line.warehouseCode && w.siteId === order.siteId)

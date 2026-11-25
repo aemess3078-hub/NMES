@@ -1,33 +1,16 @@
 "use server"
 
+
 import { revalidatePath } from "next/cache"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { Prisma, ItemType } from "@prisma/client"
 import { checkItemCategoryReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
 import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
+import { type ItemCategoryWithCounts, type ItemCategoryFormData, type ItemCategoryDeleteCandidate, type BulkDeleteItemCategoriesResult } from "./item-category.internal"
+export type { ItemCategoryWithCounts, ItemCategoryFormData, ItemCategoryDeleteCandidate, BulkDeleteItemCategoriesResult } from "./item-category.internal"
 
-export type ItemCategoryWithCounts = Prisma.ItemCategoryGetPayload<{
-  include: { _count: { select: { items: true; itemGroups: true } } }
-}>
 
-export async function getItemCategoriesForManagement(): Promise<ItemCategoryWithCounts[]> {
-  const tenantId = await getTenantId()
-  return prisma.itemCategory.findMany({
-    where: { tenantId },
-    include: {
-      _count: { select: { items: true, itemGroups: true } },
-    },
-    orderBy: [{ displayOrder: "asc" }, { code: "asc" }],
-  })
-}
-
-export type ItemCategoryFormData = {
-  code:         string
-  name:         string
-  itemType?:    string | null
-  displayOrder?: number
-}
 
 export async function createItemCategory(data: ItemCategoryFormData) {
   await requireResourcePermission("ITEM", "CREATE")
@@ -62,6 +45,7 @@ export async function createItemCategory(data: ItemCategoryFormData) {
   }).catch(() => {})
   return created
 }
+
 
 export async function updateItemCategory(id: string, data: ItemCategoryFormData) {
   await requireResourcePermission("ITEM", "UPDATE")
@@ -101,6 +85,7 @@ export async function updateItemCategory(id: string, data: ItemCategoryFormData)
   return updated
 }
 
+
 export async function deleteItemCategory(id: string) {
   await requireResourcePermission("ITEM", "DELETE")
   const actor = await requireRole("OPERATOR")
@@ -132,13 +117,6 @@ export async function deleteItemCategory(id: string) {
   return result
 }
 
-export type ItemCategoryDeleteCandidate = {
-  id: string
-  code: string
-  name: string
-  canDelete: boolean
-  reasons: string[]
-}
 
 /** 선택한 품목분류들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckItemCategoriesForDelete(ids: string[]): Promise<ItemCategoryDeleteCandidate[]> {
@@ -163,11 +141,6 @@ export async function bulkCheckItemCategoriesForDelete(ids: string[]): Promise<I
   return ids.map((id) => byId.get(id)).filter((r): r is ItemCategoryDeleteCandidate => Boolean(r))
 }
 
-export type BulkDeleteItemCategoriesResult = {
-  deleted: { id: string; code: string; name: string }[]
-  blocked: { id: string; code: string; name: string; reasons: string[] }[]
-  failed: { id: string; code: string; name: string; error: string }[]
-}
 
 /**
  * 선택한 품목분류 중 삭제 가능한 항목만 삭제한다.

@@ -1,4 +1,4 @@
-import { getMoldsData, getSitesForMold, getWorkCentersForMold } from "@/lib/actions/mold.actions"
+import { getMoldsData, getSitesForMold, getWorkCentersForMold } from "@/lib/actions/mold.internal"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
 import { MoldsDataTable } from "./molds-data-table"

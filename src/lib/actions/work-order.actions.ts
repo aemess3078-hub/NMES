@@ -1,5 +1,6 @@
 "use server"
 
+import { getErrorMessage } from "@/lib/utils"
 import { markImportRecordDone } from "@/lib/excel/import-runner.server"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
@@ -1232,7 +1233,7 @@ export async function releaseWorkOrder(id: string): Promise<{ success: boolean; 
     revalidatePath("/app/mes/production-plan")
     return { success: true }
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "오류가 발생했습니다." }
+    return { success: false, error: getErrorMessage(e) }
   }
 }
 

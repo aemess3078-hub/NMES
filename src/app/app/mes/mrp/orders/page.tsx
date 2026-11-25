@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic"
 import Link from "next/link"
 import { getCurrentUser } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
-import { getSitesSimple } from "@/lib/actions/site.actions"
+import { getSitesSimple } from "@/lib/actions/site.internal"
 import { listMrpRuns } from "@/lib/actions/mrp-order.actions"
 import { OrderMrpClient } from "./order-mrp-client"
 

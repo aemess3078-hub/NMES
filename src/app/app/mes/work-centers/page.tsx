@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic"
 
-import { getWorkCentersWithDetails, getSitesForWorkCenter } from "@/lib/actions/work-center.actions"
+import { getWorkCentersWithDetails, getSitesForWorkCenter } from "@/lib/actions/work-center.internal"
 import { WorkCenterDataTable } from "./work-center-data-table"
 
 export default async function WorkCentersPage() {

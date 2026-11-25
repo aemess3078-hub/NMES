@@ -50,20 +50,25 @@ async function main() {
     } finally { delete process.env.NCWATCH_KEEP_LEGACY_KEY }
   })
 
-  await t("K3 보호 모드에서 신규 게이트웨이: 원문은 한 번만 반환, DB 에는 해시 + 자리표시(실제 키 아님) → 구버전이 NULL 을 읽지 않고, 실제 키로는 구버전 인증 불가", async () => {
+  await t("K3 보호 모드에서는 새 게이트웨이 등록이 거부된다(구버전 앱은 새 게이트웨이의 실제 키를 인증하지 못하므로 롤백 기간 중 등록 금지). 거부 시 행이 생기지 않는다", async () => {
     process.env.NCWATCH_KEEP_LEGACY_KEY = "1"
     try {
       loginAs(H.users.DEVELOPER)
+      const before = await prisma.edgeGateway.count({ where: { tenantId } })
       const created = await integration.createGateway({ siteId: H.siteId, name: "보호모드 신규" } as never)
-      const row = await prisma.edgeGateway.findUniqueOrThrow({ where: { id: created.id } })
-      assert.equal(row.apiKeyHash, auth.hashAgentKey(created.apiKey))
-      assert.ok(row.apiKey && row.apiKey.startsWith("hashed:") && !row.apiKey.includes(created.apiKey))
-      assert.equal(await oldAppAuth(created.apiKey), null)
-      assert.ok((await auth.authenticateAgent(req(created.apiKey))).ok)
-      // 자리표시 값을 키로 보내도 인증되지 않는다(레거시 경로는 해시 보유 게이트웨이를 통과시키지 않는다)
-      const spoof = await auth.authenticateAgent(req(row.apiKey!))
-      assert.equal(spoof.ok, false)
+      assert.ok("error" in created && /롤백 보호 기간/.test(created.error), "등록 거부 안내")
+      assert.equal(await prisma.edgeGateway.count({ where: { tenantId } }), before, "게이트웨이 행이 생기지 않는다")
     } finally { delete process.env.NCWATCH_KEEP_LEGACY_KEY }
+    // 보호 모드가 아니면 평소처럼 등록된다(해시만 저장, 원문은 한 번만 반환)
+    loginAs(H.users.DEVELOPER)
+    const normal = await integration.createGateway({ siteId: H.siteId, name: "일반 신규" } as never)
+    assert.ok(!("error" in normal))
+    if (!("error" in normal)) {
+      const row = await prisma.edgeGateway.findUniqueOrThrow({ where: { id: normal.id } })
+      assert.equal(row.apiKeyHash, auth.hashAgentKey(normal.apiKey))
+      assert.equal(row.apiKey, null)
+      assert.equal(await oldAppAuth(normal.apiKey), null)
+    }
   })
 
   await t("K4 마무리(롤백 기간 종료): 평문 제거 SQL 후에도 해시로 계속 인증되고 구버전 조회는 더 이상 되지 않는다", async () => {

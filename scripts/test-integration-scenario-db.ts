@@ -126,7 +126,7 @@ async function main() {
   })
 
   await t("I5 완제품 입고(각 작업지시 최종 양품만) → 완제품 재고 100 = 입고 합계, 입고 중복 방지", async () => {
-    const pending = (await fg.getWorkOrdersForReceipt(tenantId)).find((r) => r.id === w1.id)
+    const pending = (await (require("../src/lib/actions/finished-goods.internal") as typeof import("../src/lib/actions/finished-goods.internal")).getWorkOrdersForReceipt(tenantId)).find((r) => r.id === w1.id)
     const q1 = pending ? N(pending.pendingQty) : 93
     assert.equal(q1, 93)
     must(await fg.createFinishedGoodsReceiptAction({ workOrderId: w1.id, itemId: fgItem.id, siteId, warehouseId: wh.id, receiptQty: q1 } as never), "입고1")

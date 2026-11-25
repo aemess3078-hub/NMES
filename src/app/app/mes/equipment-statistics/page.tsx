@@ -1,7 +1,4 @@
-import {
-  getEquipmentStatisticsData,
-  getEquipmentOptions,
-} from "@/lib/actions/equipment-statistics.actions"
+import { getEquipmentStatisticsData, getEquipmentOptions } from "@/lib/actions/equipment-statistics.internal"
 import { EquipmentStatisticsClient } from "./equipment-statistics-client"
 
 export const dynamic = "force-dynamic"

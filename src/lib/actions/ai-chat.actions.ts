@@ -1,5 +1,6 @@
 "use server"
 
+import { getErrorMessage } from "@/lib/utils"
 import { naturalLanguageQuery, isAIEnabled } from "@/lib/services/mes-ai.service"
 import { getCurrentUser } from "@/lib/auth"
 
@@ -15,7 +16,7 @@ export async function sendAIChatMessage(message: string, context?: string) {
     const reply = await naturalLanguageQuery(tenantId, message, context)
     return { reply }
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "AI 응답 실패"
+    const msg = getErrorMessage(e)
     return { error: msg }
   }
 }

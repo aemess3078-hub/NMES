@@ -38,8 +38,8 @@ const {
   assertAttachmentEntityOwnership,
   assertNoAttachmentsForEntity,
   recordAttachmentStorageCleanupFailure,
-  requireAttachmentEntityPermission,
-} = require("../src/lib/actions/attachment.actions") as typeof import("../src/lib/actions/attachment.actions")
+} = require("../src/lib/actions/attachment.internal") as typeof import("../src/lib/actions/attachment.internal")
+const { requireAttachmentEntityPermission } = require("../src/lib/actions/attachment.actions") as typeof import("../src/lib/actions/attachment.actions")
 
 const {
   getCurrentPermissionSnapshot,

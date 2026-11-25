@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getSitesSimple } from "@/lib/actions/site.actions"
+import { getSitesSimple } from "@/lib/actions/site.internal"
 import { getPlansForMRP } from "@/lib/actions/mrp.actions"
 import { MrpDashboard } from "./mrp-dashboard"
 

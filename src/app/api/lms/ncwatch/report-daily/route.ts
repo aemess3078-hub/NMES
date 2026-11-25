@@ -1,3 +1,4 @@
+import { sanitizeForLog } from "@/lib/errors/user-error"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db/prisma"
 import { agentAuthFailureResponse, authenticateAgent } from "@/lib/ncwatch/auth"
@@ -110,7 +111,8 @@ export async function POST(request: NextRequest) {
         equipmentId: mapping?.equipmentId ?? null,
       })
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      console.error("[ncwatch] 장비 처리 실패:", sanitizeForLog(err))
+      const message = "처리 중 오류가 발생했습니다."
       results.push({ machineName: m.machineName, result: "ERROR", equipmentId: null, message })
     }
   }

@@ -1,5 +1,6 @@
 "use server"
 
+
 import { PermissionAction } from "@prisma/client"
 import { prisma } from "@/lib/db/prisma"
 import { requireRole, getTenantId, type CurrentUser } from "@/lib/auth"
@@ -21,29 +22,12 @@ import {
   requireResourcePermission,
   type ResourcePermissionFlags,
 } from "@/lib/auth/role-permissions"
-
+import { MENU_NAME, ATTACHMENT_PARENT_DELETE_MESSAGE, revalidateAttachmentPaths, getRequiredAttachmentResource, getReadableAttachmentTypes, workOrderLabel, buildEntityLabelMap, type AttachmentPermissionAction, type AttachmentCountClient, type AttachmentFilter } from "./attachment.internal"
+import { assertAttachmentEntityOwnership, assertAttachmentDeleteAllowed, recordAttachmentStorageCleanupFailure } from "./attachment.internal"
 export type { AttachmentRow, AttachmentEntityType }
+export type { AttachmentFilter } from "./attachment.internal"
 
-const MENU_NAME = "첨부파일관리"
-const ATTACHMENT_PARENT_DELETE_MESSAGE = "연결된 첨부파일이 있어 삭제할 수 없습니다."
 
-type AttachmentPermissionAction = Extract<PermissionAction, "READ" | "CREATE" | "DELETE">
-type AttachmentCountClient = { attachment: { count(args: { where: { tenantId: string; entityType: AttachmentEntityType; entityId: string } }): Promise<number> } }
-
-function revalidateAttachmentPaths() {
-  revalidatePath("/app/mes/attachments")
-  revalidatePath("/app/mes/inspection")
-  revalidatePath("/app/mes/quality/cause-analysis")
-  revalidatePath("/app/mes/quality/corrective-action")
-  revalidatePath("/app/mes/quality/recurrence-prevention")
-  revalidatePath("/app/mes/equipment-repair")
-}
-
-function getRequiredAttachmentResource(entityType: string): string {
-  const resource = getAttachmentPermissionResource(entityType)
-  if (!resource) throw new Error("지원하지 않는 업무유형입니다.")
-  return resource
-}
 
 export async function requireAttachmentEntityPermission(
   entityType: AttachmentEntityType,
@@ -53,286 +37,13 @@ export async function requireAttachmentEntityPermission(
   return requireResourcePermission(getRequiredAttachmentResource(entityType), action, user)
 }
 
+
 export async function getAttachmentPermissionFlags(entityType: AttachmentEntityType): Promise<ResourcePermissionFlags> {
   await requireRole("VIEWER")
   const snapshot = await getCurrentPermissionSnapshot()
   return getResourcePermissionFlags(snapshot, getRequiredAttachmentResource(entityType))
 }
 
-async function getReadableAttachmentTypes(user?: CurrentUser | null): Promise<AttachmentEntityType[]> {
-  const snapshot = await getCurrentPermissionSnapshot(user)
-  return ATTACHMENT_ENTITY_TYPES.filter((entityType) =>
-    hasResourcePermission(snapshot, getRequiredAttachmentResource(entityType), "READ")
-  )
-}
-
-/**
- * entityType/entityId가 가리키는 실제 레코드가 현재 tenant 소속인지 서버에서
- * 재검증한다. API route(업로드)와 조회/다운로드/삭제 경로가 공유한다.
- */
-export async function assertAttachmentEntityOwnership(
-  entityType: AttachmentEntityType,
-  entityId: string,
-  tenantId: string
-): Promise<void> {
-  if (entityType === "QUALITY_INSPECTION") {
-    const row = await prisma.qualityInspection.findFirst({
-      where: { id: entityId, workOrderOperation: { workOrder: { tenantId } } },
-      select: { id: true },
-    })
-    if (!row) throw new Error("연결 대상(품질검사)을 찾을 수 없습니다.")
-    return
-  }
-  if (entityType === "DEFECT_RECORD") {
-    const row = await prisma.defectRecord.findFirst({
-      where: { id: entityId, qualityInspection: { workOrderOperation: { workOrder: { tenantId } } } },
-      select: { id: true },
-    })
-    if (!row) throw new Error("연결 대상(불량기록)을 찾을 수 없습니다.")
-    return
-  }
-  if (entityType === "DEFECT_CAUSE_ANALYSIS") {
-    const row = await prisma.defectCauseAnalysis.findFirst({ where: { id: entityId, tenantId }, select: { id: true } })
-    if (!row) throw new Error("연결 대상(원인분석)을 찾을 수 없습니다.")
-    return
-  }
-  if (entityType === "DEFECT_CORRECTIVE_ACTION") {
-    const row = await prisma.defectCorrectiveAction.findFirst({ where: { id: entityId, tenantId }, select: { id: true } })
-    if (!row) throw new Error("연결 대상(조치관리)을 찾을 수 없습니다.")
-    return
-  }
-  if (entityType === "DEFECT_RECURRENCE_PREVENTION") {
-    const row = await prisma.defectRecurrencePrevention.findFirst({ where: { id: entityId, tenantId }, select: { id: true } })
-    if (!row) throw new Error("연결 대상(재발방지관리)을 찾을 수 없습니다.")
-    return
-  }
-  if (entityType === "EQUIPMENT_REPAIR_REQUEST") {
-    const row = await prisma.equipmentRepairRequest.findFirst({ where: { id: entityId, tenantId }, select: { id: true } })
-    if (!row) throw new Error("연결 대상(설비수리요청)을 찾을 수 없습니다.")
-    return
-  }
-  if (entityType === "INSTRUMENT_CALIBRATION") {
-    const row = await prisma.instrumentCalibration.findFirst({ where: { id: entityId, tenantId }, select: { id: true, status: true } })
-    if (!row) throw new Error("연결 대상(계측기 교정)을 찾을 수 없습니다.")
-    if (row.status === "CANCELLED") throw new Error("취소된 교정에는 성적서를 첨부할 수 없습니다.")
-    return
-  }
-  throw new Error("지원하지 않는 업무유형입니다.")
-}
-
-function workOrderLabel(workOrder: { orderNo: string; item: { code?: string | null; name: string } }) {
-  const itemLabel = workOrder.item.code ? `[${workOrder.item.code}] ${workOrder.item.name}` : workOrder.item.name
-  return `[${workOrder.orderNo}] ${itemLabel}`
-}
-
-async function buildEntityLabelMap(
-  tenantId: string,
-  rows: { entityType: string; entityId: string }[]
-): Promise<Map<string, string>> {
-  const map = new Map<string, string>()
-  const idsOf = (entityType: AttachmentEntityType) => Array.from(new Set(rows.filter((r) => r.entityType === entityType).map((r) => r.entityId)))
-
-  const inspectionIds = idsOf("QUALITY_INSPECTION")
-  const defectIds = idsOf("DEFECT_RECORD")
-  const causeIds = idsOf("DEFECT_CAUSE_ANALYSIS")
-  const correctiveIds = idsOf("DEFECT_CORRECTIVE_ACTION")
-  const preventionIds = idsOf("DEFECT_RECURRENCE_PREVENTION")
-  const repairIds = idsOf("EQUIPMENT_REPAIR_REQUEST")
-  const calibrationIds = idsOf("INSTRUMENT_CALIBRATION")
-
-  const workOrderSelect = { orderNo: true, item: { select: { code: true, name: true } } } as const
-  const inspectionWorkOrderSelect = {
-    workOrderOperation: { select: { workOrder: { select: workOrderSelect } } },
-  } as const
-  const defectWorkOrderSelect = {
-    qualityInspection: { select: inspectionWorkOrderSelect },
-  } as const
-
-  const [inspections, defects, causes, correctives, preventions, repairs] = await Promise.all([
-    inspectionIds.length
-      ? prisma.qualityInspection.findMany({
-          where: { id: { in: inspectionIds }, workOrderOperation: { workOrder: { tenantId } } },
-          select: { id: true, stage: true, ...inspectionWorkOrderSelect },
-        })
-      : Promise.resolve([]),
-    defectIds.length
-      ? prisma.defectRecord.findMany({
-          where: { id: { in: defectIds }, qualityInspection: { workOrderOperation: { workOrder: { tenantId } } } },
-          select: { id: true, defectCode: { select: { code: true, name: true } }, ...defectWorkOrderSelect },
-        })
-      : Promise.resolve([]),
-    causeIds.length
-      ? prisma.defectCauseAnalysis.findMany({
-          where: { id: { in: causeIds }, tenantId },
-          select: { id: true, defectRecord: { select: defectWorkOrderSelect } },
-        })
-      : Promise.resolve([]),
-    correctiveIds.length
-      ? prisma.defectCorrectiveAction.findMany({
-          where: { id: { in: correctiveIds }, tenantId },
-          select: { id: true, defectRecord: { select: defectWorkOrderSelect } },
-        })
-      : Promise.resolve([]),
-    preventionIds.length
-      ? prisma.defectRecurrencePrevention.findMany({
-          where: { id: { in: preventionIds }, tenantId },
-          select: { id: true, defectRecord: { select: defectWorkOrderSelect } },
-        })
-      : Promise.resolve([]),
-    repairIds.length
-      ? prisma.equipmentRepairRequest.findMany({
-          where: { id: { in: repairIds }, tenantId },
-          select: { id: true, requestNo: true, title: true, equipment: { select: { code: true, name: true } } },
-        })
-      : Promise.resolve([]),
-  ])
-
-  for (const row of inspections) {
-    map.set(row.id, `${workOrderLabel(row.workOrderOperation.workOrder)} · ${row.stage}`)
-  }
-  for (const row of defects) {
-    map.set(row.id, `${workOrderLabel(row.qualityInspection.workOrderOperation.workOrder)} · [${row.defectCode.code}] ${row.defectCode.name}`)
-  }
-  for (const row of causes) {
-    map.set(row.id, workOrderLabel(row.defectRecord.qualityInspection.workOrderOperation.workOrder))
-  }
-  for (const row of correctives) {
-    map.set(row.id, workOrderLabel(row.defectRecord.qualityInspection.workOrderOperation.workOrder))
-  }
-  for (const row of preventions) {
-    map.set(row.id, workOrderLabel(row.defectRecord.qualityInspection.workOrderOperation.workOrder))
-  }
-  for (const row of repairs) {
-    map.set(row.id, `[${row.requestNo}] ${row.equipment.code}/${row.equipment.name} · ${row.title}`)
-  }
-  if (calibrationIds.length) {
-    const calibrations = await prisma.instrumentCalibration.findMany({
-      where: { id: { in: calibrationIds }, tenantId },
-      select: { id: true, calibratedOn: true, scheduledOn: true, instrument: { select: { assetNo: true, name: true } } },
-    })
-    for (const row of calibrations) {
-      const day = (row.calibratedOn ?? row.scheduledOn)?.toISOString().slice(0, 10) ?? "-"
-      map.set(row.id, `[${row.instrument.assetNo}] ${row.instrument.name} · ${day}`)
-    }
-  }
-  return map
-}
-
-export async function assertNoAttachmentsForEntity(
-  db: AttachmentCountClient,
-  tenantId: string,
-  entityType: AttachmentEntityType,
-  entityId: string
-): Promise<void> {
-  const count = await db.attachment.count({ where: { tenantId, entityType, entityId } })
-  if (count > 0) throw new Error(ATTACHMENT_PARENT_DELETE_MESSAGE)
-}
-
-export async function assertAttachmentDeleteAllowed(entityType: AttachmentEntityType, entityId: string, tenantId: string): Promise<void> {
-  if (entityType === "QUALITY_INSPECTION") {
-    const count = await prisma.defectRecord.count({
-      where: { qualityInspectionId: entityId, qualityInspection: { workOrderOperation: { workOrder: { tenantId } } } },
-    })
-    if (count > 0) throw new Error("불량 이력이 연결된 품질검사 첨부파일은 삭제할 수 없습니다.")
-    return
-  }
-
-  if (entityType === "DEFECT_RECORD") {
-    const [causes, actions, preventions] = await Promise.all([
-      prisma.defectCauseAnalysis.count({ where: { defectRecordId: entityId, tenantId } }),
-      prisma.defectCorrectiveAction.count({ where: { defectRecordId: entityId, tenantId } }),
-      prisma.defectRecurrencePrevention.count({ where: { defectRecordId: entityId, tenantId } }),
-    ])
-    if (causes + actions + preventions > 0) throw new Error("후속 품질이력이 연결된 불량기록 첨부파일은 삭제할 수 없습니다.")
-    return
-  }
-
-  if (entityType === "DEFECT_CAUSE_ANALYSIS") {
-    const analysis = await prisma.defectCauseAnalysis.findFirst({ where: { id: entityId, tenantId }, select: { defectRecordId: true } })
-    if (!analysis) throw new Error("연결 대상(원인분석)을 찾을 수 없습니다.")
-    const [actions, preventions] = await Promise.all([
-      prisma.defectCorrectiveAction.count({ where: { defectRecordId: analysis.defectRecordId, tenantId } }),
-      prisma.defectRecurrencePrevention.count({ where: { defectRecordId: analysis.defectRecordId, tenantId } }),
-    ])
-    if (actions + preventions > 0) throw new Error("조치/재발방지 이력이 연결된 원인분석 첨부파일은 삭제할 수 없습니다.")
-    return
-  }
-
-  if (entityType === "DEFECT_CORRECTIVE_ACTION") {
-    const action = await prisma.defectCorrectiveAction.findFirst({ where: { id: entityId, tenantId }, select: { status: true } })
-    if (!action) throw new Error("연결 대상(조치관리)을 찾을 수 없습니다.")
-    if (action.status === "COMPLETED") throw new Error("완료된 조치관리 첨부파일은 삭제할 수 없습니다.")
-    return
-  }
-
-  if (entityType === "DEFECT_RECURRENCE_PREVENTION") {
-    const prevention = await prisma.defectRecurrencePrevention.findFirst({ where: { id: entityId, tenantId }, select: { status: true } })
-    if (!prevention) throw new Error("연결 대상(재발방지관리)을 찾을 수 없습니다.")
-    if (prevention.status === "COMPLETED") throw new Error("완료된 재발방지관리 첨부파일은 삭제할 수 없습니다.")
-    return
-  }
-
-  if (entityType === "INSTRUMENT_CALIBRATION") {
-    const calibration = await prisma.instrumentCalibration.findFirst({ where: { id: entityId, tenantId }, select: { status: true } })
-    if (!calibration) throw new Error("연결 대상(계측기 교정)을 찾을 수 없습니다.")
-    if (calibration.status === "COMPLETED") throw new Error("완료된 교정의 성적서 첨부파일은 삭제할 수 없습니다.")
-    return
-  }
-
-  if (entityType === "EQUIPMENT_REPAIR_REQUEST") {
-    const repair = await prisma.equipmentRepairRequest.findFirst({ where: { id: entityId, tenantId }, select: { status: true, completedAt: true } })
-    if (!repair) throw new Error("연결 대상(설비수리요청)을 찾을 수 없습니다.")
-    if (repair.status === "COMPLETED" || repair.status === "CANCELLED" || repair.completedAt) {
-      throw new Error("완료 또는 종결된 설비수리요청 첨부파일은 삭제할 수 없습니다.")
-    }
-  }
-}
-
-export async function recordAttachmentStorageCleanupFailure(params: {
-  tenantId: string
-  actor: Pick<CurrentUser, "id" | "name">
-  attachment: {
-    id: string
-    storagePath: string
-    fileName: string
-  }
-  error: string
-  auditLogCreate?: (args: Parameters<typeof prisma.auditLog.create>[0]) => Promise<unknown>
-}): Promise<void> {
-  const auditLogCreate = params.auditLogCreate ?? prisma.auditLog.create.bind(prisma.auditLog)
-  try {
-    await auditLogCreate({
-      data: {
-        tenantId: params.tenantId,
-        actorId: params.actor.id,
-        actorLabel: params.actor.name,
-        entityType: "AttachmentStorageCleanup",
-        entityId: params.attachment.id,
-        action: "UPDATE",
-        afterData: {
-          storagePath: params.attachment.storagePath,
-          fileName: params.attachment.fileName,
-          cleanupStatus: "FAILED",
-          error: params.error,
-        },
-        menuName: MENU_NAME,
-      },
-    })
-  } catch (auditError) {
-    console.error(
-      `[attachment] storage cleanup audit failed after DB delete: ${params.attachment.storagePath}`,
-      auditError
-    )
-  }
-}
-
-export type AttachmentFilter = {
-  entityType?: AttachmentEntityType
-  entityId?: string
-  extension?: string
-  from?: string
-  to?: string
-}
 
 export async function getAttachments(filter: AttachmentFilter = {}): Promise<AttachmentRow[]> {
   const actor = await requireRole("VIEWER")
@@ -388,6 +99,7 @@ export async function getAttachments(filter: AttachmentFilter = {}): Promise<Att
   })
 }
 
+
 export async function getAttachmentDownloadUrl(id: string): Promise<{ url: string; fileName: string }> {
   await requireRole("VIEWER")
   const tenantId = await getTenantId()
@@ -402,6 +114,7 @@ export async function getAttachmentDownloadUrl(id: string): Promise<{ url: strin
   const url = await createAttachmentSignedUrl(attachment.storagePath, 60)
   return { url, fileName: attachment.fileName }
 }
+
 
 export async function deleteAttachment(id: string): Promise<{ ok: boolean; error?: string }> {
   try {

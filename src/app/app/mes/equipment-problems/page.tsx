@@ -1,4 +1,4 @@
-import { getProblemTypes } from "@/lib/actions/equipment-management.actions"
+import { getProblemTypes } from "@/lib/actions/equipment-management.internal"
 import { ProblemTypeTable } from "./problem-type-table"
 
 export const dynamic = "force-dynamic"

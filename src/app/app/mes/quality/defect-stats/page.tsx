@@ -1,8 +1,5 @@
-import {
-  getDefectStats,
-  getDefectStatsFilterOptions,
-  type DefectStatsFilter,
-} from "@/lib/actions/defect-stats.actions"
+import { getDefectStats, type DefectStatsFilter } from "@/lib/actions/defect-stats.actions"
+import { getDefectStatsFilterOptions } from "@/lib/actions/defect-stats.internal"
 import { DefectStatsClient } from "./defect-stats-client"
 import { InspectionStage } from "@prisma/client"
 

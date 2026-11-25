@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { notFound } from "next/navigation"
-import { getCatalogWithStatus } from "@/lib/actions/feature.actions"
+import { getCatalogWithStatus } from "@/lib/actions/feature.internal"
 import { FeatureCatalogClient } from "./feature-catalog-client"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"

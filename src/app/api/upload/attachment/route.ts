@@ -1,10 +1,12 @@
+import { getErrorMessage } from "@/lib/utils"
 import { randomUUID } from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db/prisma"
 import { requireRole, getTenantId } from "@/lib/auth"
 import { ROLE_PERMISSION_DENIED_MESSAGE } from "@/lib/auth/role-permissions"
 import { uploadAttachmentFile, deleteAttachmentFile } from "@/lib/storage/attachment-storage"
-import { assertAttachmentEntityOwnership, requireAttachmentEntityPermission } from "@/lib/actions/attachment.actions"
+import { requireAttachmentEntityPermission } from "@/lib/actions/attachment.actions"
+import { assertAttachmentEntityOwnership } from "@/lib/actions/attachment.internal"
 import {
   isValidAttachmentEntityType,
   validateAttachmentFile,
@@ -106,7 +108,7 @@ export async function POST(req: NextRequest) {
         console.error(`[attachment upload] compensation cleanup failed: ${uploadedStoragePath} — ${cleanup.error}`)
       }
     }
-    const message = err instanceof Error ? err.message : "파일 업로드 중 오류가 발생했습니다."
+    const message = getErrorMessage(err)
     if (message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 })
     }

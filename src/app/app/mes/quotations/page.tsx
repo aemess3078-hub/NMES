@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getQuotations, getCustomersForQuotation, getFinishedItems } from "@/lib/actions/quotation.actions"
+import { getQuotations } from "@/lib/actions/quotation.actions"
+import { getCustomersForQuotation, getFinishedItems } from "@/lib/actions/quotation.internal"
 import { getSites } from "@/lib/actions/production-plan.actions"
 import { QuotationDataTable } from "./quotation-data-table"
 

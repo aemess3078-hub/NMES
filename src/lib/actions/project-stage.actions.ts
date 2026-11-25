@@ -1,5 +1,6 @@
 "use server"
 
+
 import { prisma } from "@/lib/db/prisma"
 import { revalidatePath } from "next/cache"
 import { requireRole, getTenantId } from "@/lib/auth"
@@ -7,102 +8,10 @@ import { getErrorMessage } from "@/lib/utils"
 import { validateRoutingForItem } from "@/lib/actions/routing.actions"
 import { getRoutingsForItem } from "@/lib/actions/work-order.actions"
 import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { MENU_NAME, SEQ_STEP, STRUCTURE_BLOCKED_ORDER_STATUSES, revalidateProjectStagePaths, assertProjectOrderOwned, assertProjectOrderStructureEditable, assertStageDateOrder, type ProjectStageRow, type ProjectProgressRow, type ProjectStageDetailHeader, type CreateProjectStageInput, type UpdateProjectStageInput } from "./project-stage.internal"
+export type { ProjectStageRow, ProjectProgressRow, ProjectStageDetailHeader, CreateProjectStageInput, UpdateProjectStageInput } from "./project-stage.internal"
 
-// ─── 청운커팅 사업계획서 "프로젝트관리 > 프로젝트 진행현황" ──────────────────────────
-//
-// ProjectOrder 하위의 순차 단계(ProjectStage) 관리. 진행률/현재단계/지연여부는
-// DB에 저장하지 않고 화면/서비스에서 계산한다(src/lib/project-stage-progress.ts).
-// ProjectStage 상태변경이 ProjectOrder.status를 자동 변경하지 않는다(§16) —
-// 이 파일은 ProjectOrder.status를 절대 쓰지 않는다.
-// 모든 조회/등록/수정/삭제/상태변경/import 액션은 클라이언트가 넘긴 tenantId를
-// 신뢰하지 않고 getTenantId()로 세션에서 직접 구한다.
 
-const MENU_NAME = "프로젝트 진행현황"
-const SEQ_STEP = 10
-
-// §2: 완료/취소된 프로젝트는 단계 구조(추가/수정/삭제/라우팅import)를 바꿀 수 없다.
-// 단계 실행(시작/완료)은 프로젝트가 IN_PROGRESS일 때만 허용한다. 이 파일은
-// ProjectStage 상태변경으로 ProjectOrder.status를 절대 자동 변경하지 않는다는
-// 기존 원칙을 그대로 유지한다 — 여기서 하는 일은 읽기 전용 게이트 확인뿐이다.
-const STRUCTURE_BLOCKED_ORDER_STATUSES = ["COMPLETED", "CANCELLED"]
-
-function revalidateProjectStagePaths() {
-  revalidatePath("/app/mes/project-progress")
-  revalidatePath("/app/mes/project-orders")
-}
-
-async function assertProjectOrderOwned(tenantId: string, projectOrderId: string) {
-  const projectOrder = await prisma.projectOrder.findFirst({
-    where: { id: projectOrderId, tenantId },
-    select: { id: true, itemId: true, status: true },
-  })
-  if (!projectOrder) throw new Error("프로젝트 오더를 찾을 수 없습니다.")
-  return projectOrder
-}
-
-function assertProjectOrderStructureEditable(status: string) {
-  if (STRUCTURE_BLOCKED_ORDER_STATUSES.includes(status)) {
-    throw new Error("완료되었거나 취소된 프로젝트는 단계를 변경할 수 없습니다.")
-  }
-}
-
-// §3: 서버 공통 날짜 검증 helper — createProjectStage/updateProjectStage 양쪽에서 사용.
-function assertStageDateOrder(plannedStartDate: Date | null, dueDate: Date | null) {
-  if (plannedStartDate && dueDate && plannedStartDate.getTime() > dueDate.getTime()) {
-    throw new Error("계획 시작일은 계획 완료일보다 늦을 수 없습니다.")
-  }
-}
-
-// ─── 조회 ───────────────────────────────────────────────────────────────────
-
-export type ProjectStageRow = {
-  id: string
-  projectOrderId: string
-  seq: number
-  name: string
-  status: "PENDING" | "IN_PROGRESS" | "COMPLETED"
-  plannedStartDate: Date | null
-  dueDate: Date | null
-  startedAt: Date | null
-  completedAt: Date | null
-  note: string | null
-  sourceRoutingOperationId: string | null
-}
-
-export async function getProjectStages(projectOrderId: string): Promise<ProjectStageRow[]> {
-  const tenantId = await getTenantId()
-  await assertProjectOrderOwned(tenantId, projectOrderId)
-  return prisma.projectStage.findMany({
-    where: { tenantId, projectOrderId },
-    select: {
-      id: true,
-      projectOrderId: true,
-      seq: true,
-      name: true,
-      status: true,
-      plannedStartDate: true,
-      dueDate: true,
-      startedAt: true,
-      completedAt: true,
-      note: true,
-      sourceRoutingOperationId: true,
-    },
-    orderBy: { seq: "asc" },
-  })
-}
-
-export type ProjectProgressRow = {
-  id: string
-  code: string
-  name: string
-  priority: "LOW" | "MEDIUM" | "HIGH"
-  status: "DRAFT" | "CONFIRMED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETED" | "CANCELLED"
-  plannedStartDate: Date | null
-  dueDate: Date | null
-  customer: { id: string; name: string }
-  owner: { id: string; name: string }
-  stages: { seq: number; name: string; status: "PENDING" | "IN_PROGRESS" | "COMPLETED"; dueDate: Date | null }[]
-}
 
 export async function getProjectProgressList(): Promise<ProjectProgressRow[]> {
   await requireResourceReadAccess("PROJECT_STAGE")
@@ -128,18 +37,6 @@ export async function getProjectProgressList(): Promise<ProjectProgressRow[]> {
   })
 }
 
-export type ProjectStageDetailHeader = {
-  id: string
-  code: string
-  name: string
-  priority: "LOW" | "MEDIUM" | "HIGH"
-  status: "DRAFT" | "CONFIRMED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETED" | "CANCELLED"
-  plannedStartDate: Date | null
-  dueDate: Date | null
-  itemId: string | null
-  customer: { id: string; name: string }
-  owner: { id: string; name: string }
-}
 
 // 프로젝트 상세 Sheet가 여닫힐 때 헤더 정보 + 단계 목록을 한 번에 가져온다.
 export async function getProjectStageDetail(
@@ -185,6 +82,7 @@ export async function getProjectStageDetail(
   return { projectOrder, stages }
 }
 
+
 // 라우팅 선택지 — 기존 work-order.actions.ts의 getRoutingsForItem을 그대로 재사용한다
 // (ACTIVE 상태만, ITEM_SPECIFIC + COMMON, isDefault 플래그 포함) — 중복 구현하지 않음.
 export async function getProjectStageRoutingOptions(projectOrderId: string) {
@@ -195,15 +93,6 @@ export async function getProjectStageRoutingOptions(projectOrderId: string) {
   return getRoutingsForItem(projectOrder.itemId)
 }
 
-// ─── 단계 추가 ───────────────────────────────────────────────────────────────
-
-export type CreateProjectStageInput = {
-  projectOrderId: string
-  name: string
-  plannedStartDate?: Date | null
-  dueDate?: Date | null
-  note?: string | null
-}
 
 export async function createProjectStage(
   input: CreateProjectStageInput
@@ -266,18 +155,6 @@ export async function createProjectStage(
   }
 }
 
-// ─── 단계 수정 ───────────────────────────────────────────────────────────────
-//
-// PENDING: 기본정보 자유 수정. IN_PROGRESS: 일정/비고만 수정 가능(name 변경 차단).
-// COMPLETED: 수정 금지(§9).
-
-export type UpdateProjectStageInput = {
-  id: string
-  name?: string
-  plannedStartDate?: Date | null
-  dueDate?: Date | null
-  note?: string | null
-}
 
 export async function updateProjectStage(
   input: UpdateProjectStageInput
@@ -356,6 +233,7 @@ export async function updateProjectStage(
   }
 }
 
+
 // ─── 단계 삭제 (PENDING만) ────────────────────────────────────────────────────
 
 export async function deleteProjectStage(id: string): Promise<{ ok: boolean; error?: string }> {
@@ -403,6 +281,7 @@ export async function deleteProjectStage(id: string): Promise<{ ok: boolean; err
     return { ok: false, error: getErrorMessage(e) }
   }
 }
+
 
 // ─── 단계 시작 (PENDING → IN_PROGRESS) ───────────────────────────────────────
 //
@@ -477,6 +356,7 @@ export async function startProjectStage(id: string): Promise<{ ok: boolean; erro
   }
 }
 
+
 // ─── 단계 완료 (IN_PROGRESS → COMPLETED) ─────────────────────────────────────
 //
 // 완료는 형제 단계와의 교차검증이 없어(자기 자신의 상태만 확인) ProjectOrder 잠금 없이
@@ -530,6 +410,7 @@ export async function completeProjectStage(id: string): Promise<{ ok: boolean; e
     return { ok: false, error: getErrorMessage(e) }
   }
 }
+
 
 // ─── 공정 라우팅에서 단계 가져오기 (§10, §11) ─────────────────────────────────
 //

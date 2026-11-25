@@ -1,9 +1,14 @@
 "use server"
 
+
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
+import { type CreateItemPriceInput, type UpdateItemPriceInput } from "./item-price.internal"
+export type { CreateItemPriceInput, UpdateItemPriceInput } from "./item-price.internal"
+
+
 
 // ─── Query Functions ──────────────────────────────────────────────────────────
 
@@ -16,25 +21,6 @@ export async function getItemPrices(tenantId: string) {
   })
 }
 
-export async function getAllPartners(tenantId: string) {
-  return prisma.businessPartner.findMany({
-    where: { tenantId },
-    orderBy: { name: "asc" },
-  })
-}
-
-// ─── CRUD ─────────────────────────────────────────────────────────────────────
-
-export type CreateItemPriceInput = {
-  itemId: string
-  partnerId: string
-  priceType: string
-  unitPrice: number
-  currency: string
-  effectiveFrom: Date
-  effectiveTo?: Date
-  note?: string
-}
 
 export async function createItemPrice(tenantId: string, data: CreateItemPriceInput) {
   await requireResourcePermission("ITEM_PRICE", "CREATE")
@@ -57,13 +43,6 @@ export async function createItemPrice(tenantId: string, data: CreateItemPriceInp
   revalidatePath("/app/mes/item-prices")
 }
 
-export type UpdateItemPriceInput = {
-  unitPrice?: number
-  currency?: string
-  effectiveFrom?: Date
-  effectiveTo?: Date | null
-  note?: string
-}
 
 export async function updateItemPrice(id: string, data: UpdateItemPriceInput) {
   await requireResourcePermission("ITEM_PRICE", "UPDATE")
@@ -88,6 +67,7 @@ export async function updateItemPrice(id: string, data: UpdateItemPriceInput) {
   }
   revalidatePath("/app/mes/item-prices")
 }
+
 
 export async function deleteItemPrice(id: string) {
   await requireResourcePermission("ITEM_PRICE", "DELETE")

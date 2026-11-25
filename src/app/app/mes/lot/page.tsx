@@ -1,6 +1,7 @@
 import { getTenantId } from "@/lib/auth"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
-import { getLots, getItemsForLot } from "@/lib/actions/lot.actions"
+import { getLots } from "@/lib/actions/lot.actions"
+import { getItemsForLot } from "@/lib/actions/lot.internal"
 import { LotDataTable } from "./lot-data-table"
 
 export const dynamic = "force-dynamic"

@@ -125,7 +125,9 @@
     "db:ensure-permissions": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/ensure-permissions.ts",
     "test:permission-catalog": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\",\\\"target\\\":\\\"es2019\\\"}\" --project tsconfig.json scripts/test-permission-catalog.ts",
     "test:regression:local": "node scripts/db/run-local-regression.js",
-    "test:user-error-allowlist": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-user-error-allowlist.ts"
+    "test:user-error-allowlist": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-user-error-allowlist.ts",
+    "test:s04-exposure-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-s04-exposure-db.ts",
+    "test:error-exposure-static": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-error-exposure-static.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

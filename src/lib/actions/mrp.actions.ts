@@ -1,5 +1,6 @@
 "use server"
 
+import { getErrorMessage } from "@/lib/utils"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId } from "@/lib/auth"
 import { calculateMRP } from "@/lib/services/mrp.service"
@@ -96,7 +97,7 @@ export async function createPurchaseOrdersFromMRP(
   } catch (e) {
     return {
       success: false,
-      error: e instanceof Error ? e.message : "발주 생성 실패",
+      error: getErrorMessage(e),
     }
   }
 }

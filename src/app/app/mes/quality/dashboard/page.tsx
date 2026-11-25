@@ -1,8 +1,5 @@
-import {
-  getQualityDashboardData,
-  getQualityDashboardFilterOptions,
-  type QualityDashboardFilter,
-} from "@/lib/actions/quality-dashboard.actions"
+import { getQualityDashboardData, type QualityDashboardFilter } from "@/lib/actions/quality-dashboard.actions"
+import { getQualityDashboardFilterOptions } from "@/lib/actions/quality-dashboard.internal"
 import { kstDefaultDateRange, isValidKstDateRange } from "@/lib/date/kst"
 import { QualityDashboardClient } from "./quality-dashboard-client"
 

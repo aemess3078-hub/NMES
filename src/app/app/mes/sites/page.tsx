@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic"
 
-import { getSites } from "@/lib/actions/site.actions"
+import { getSites } from "@/lib/actions/site.internal"
 import { SiteDataTable } from "./site-data-table"
 
 export default async function SitesPage() {

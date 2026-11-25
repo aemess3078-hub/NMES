@@ -1,5 +1,6 @@
 "use server"
 
+import { getErrorMessage } from "@/lib/utils"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import {
@@ -50,7 +51,7 @@ export async function reserveReceivingLotNumber(
     console.error("[reserveReceivingLotNumber] error:", error)
     return {
       success: false,
-      message: error instanceof Error ? error.message : "LOT 자동채번 중 오류가 발생했습니다.",
+      message: getErrorMessage(error),
     }
   }
 }
@@ -236,7 +237,7 @@ export async function markLotReservationPrinted(input: {
     console.error("[markLotReservationPrinted] error:", error)
     return {
       success: false,
-      message: error instanceof Error ? error.message : "라벨 출력 확정 중 오류가 발생했습니다.",
+      message: getErrorMessage(error),
     }
   }
 }

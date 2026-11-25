@@ -1,10 +1,7 @@
 import { notFound } from "next/navigation"
 
-import {
-  getDailyProductionTrend,
-  getProductionProgressData,
-  getProductionProgressFilterOptions,
-} from "@/lib/actions/production-progress.actions"
+import { getDailyProductionTrend, getProductionProgressData } from "@/lib/actions/production-progress.actions"
+import { getProductionProgressFilterOptions } from "@/lib/actions/production-progress.internal"
 import type { ProductionProgressFilter } from "@/lib/actions/production-progress.types"
 import { kstDefaultDateRange } from "@/lib/date/kst"
 import { ProductionProgressClient } from "./production-progress-client"

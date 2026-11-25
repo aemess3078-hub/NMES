@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getRoutings, getItemsForRouting, getWorkCenters } from "@/lib/actions/routing.actions"
+import { getRoutings, getItemsForRouting, getWorkCenters } from "@/lib/actions/routing.internal"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
 import { RoutingDataTable } from "./routing-data-table"
 

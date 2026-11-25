@@ -1,8 +1,5 @@
-import {
-  getInspectionsByStage,
-  getInspectionStageSummary,
-  getWorkOrdersForInspection,
-} from "@/lib/actions/inspection-stages.actions"
+import { getInspectionsByStage } from "@/lib/actions/inspection-stages.actions"
+import { getInspectionStageSummary, getWorkOrdersForInspection } from "@/lib/actions/inspection-stages.internal"
 import { InspectionStageTable } from "./inspection-stage-table"
 import { Card, CardContent } from "@/components/ui/card"
 

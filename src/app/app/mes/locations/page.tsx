@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic"
 
-import { getLocations, getSitesForLocation } from "@/lib/actions/location.actions"
+import { getLocations, getSitesForLocation } from "@/lib/actions/location.internal"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
 import { LocationDataTable } from "./location-data-table"

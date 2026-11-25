@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic"
 
 import { getTenantId } from "@/lib/auth"
-import { getSitesSimple } from "@/lib/actions/site.actions"
+import { getSitesSimple } from "@/lib/actions/site.internal"
 import { getPendingPurchaseOrdersForReceipt } from "@/lib/actions/purchase-order.actions"
 import { MaterialReceiptDataTable } from "./material-receipt-data-table"
 import { ReceiptImportButton } from "./receipt-import-button"

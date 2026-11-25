@@ -1,4 +1,4 @@
-import { getItemCategoriesForManagement } from "@/lib/actions/item-category.actions"
+import { getItemCategoriesForManagement } from "@/lib/actions/item-category.internal"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
 import { ItemCategoryDataTable } from "./item-category-data-table"

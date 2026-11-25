@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
-import { getGateways, getSitesForGateway } from "@/lib/actions/equipment-integration.actions"
+import { getGateways } from "@/lib/actions/equipment-integration.actions"
+import { getSitesForGateway } from "@/lib/actions/equipment-integration.internal"
 import { GatewayDataTable } from "./gateway-data-table"
 import { getCurrentUser, getTenantId } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"

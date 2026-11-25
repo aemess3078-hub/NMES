@@ -1,9 +1,4 @@
-import {
-  getItems,
-  getItemCategories,
-  getItemGroupsForForm,
-  getWarehousesForItemForm,
-} from "@/lib/actions/item.actions"
+import { getItems, getItemCategories, getItemGroupsForForm, getWarehousesForItemForm } from "@/lib/actions/item.internal"
 import { getCurrentUser } from "@/lib/auth"
 import { isDeveloperUser } from "@/lib/developer"
 import { ItemDataTable } from "./item-data-table"

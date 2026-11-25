@@ -1,39 +1,16 @@
 "use server"
 
+
 import { revalidatePath } from "next/cache"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { prisma } from "@/lib/db/prisma"
 import { Prisma } from "@prisma/client"
 import { checkItemGroupReferencesForBulk, requireBulkDeletePermission } from "./reference-check.server"
 import { requireLogin, requireResourcePermission } from "@/lib/auth/role-permissions"
+import { type ItemGroupWithDetails, type ItemGroupFormData, type ItemGroupDeleteCandidate, type BulkDeleteItemGroupsResult } from "./item-group.internal"
+export type { ItemGroupWithDetails, ItemGroupFormData, ItemGroupDeleteCandidate, BulkDeleteItemGroupsResult } from "./item-group.internal"
 
-export type ItemGroupWithDetails = Prisma.ItemGroupGetPayload<{
-  include: {
-    category: true
-    _count: { select: { items: true } }
-  }
-}>
 
-export async function getItemGroupsForManagement(): Promise<ItemGroupWithDetails[]> {
-  const tenantId = await getTenantId()
-  return prisma.itemGroup.findMany({
-    where: { tenantId },
-    include: {
-      category: true,
-      _count: { select: { items: true } },
-    },
-    orderBy: [{ displayOrder: "asc" }, { code: "asc" }],
-  })
-}
-
-export type ItemGroupFormData = {
-  categoryId:   string
-  code:         string
-  name:         string
-  description?: string | null
-  displayOrder?: number
-  isActive:     boolean
-}
 
 export async function createItemGroup(data: ItemGroupFormData) {
   await requireResourcePermission("ITEM", "CREATE")
@@ -72,6 +49,7 @@ export async function createItemGroup(data: ItemGroupFormData) {
   }).catch(() => {})
   return created
 }
+
 
 export async function updateItemGroup(id: string, data: ItemGroupFormData) {
   await requireResourcePermission("ITEM", "UPDATE")
@@ -115,6 +93,7 @@ export async function updateItemGroup(id: string, data: ItemGroupFormData) {
   return updated
 }
 
+
 export async function deleteItemGroup(id: string) {
   await requireResourcePermission("ITEM", "DELETE")
   const actor = await requireRole("OPERATOR")
@@ -142,13 +121,6 @@ export async function deleteItemGroup(id: string) {
   return result
 }
 
-export type ItemGroupDeleteCandidate = {
-  id: string
-  code: string
-  name: string
-  canDelete: boolean
-  reasons: string[]
-}
 
 /** 선택한 품목군들의 삭제 가능 여부를 사전 확인한다(실제 삭제는 수행하지 않음). */
 export async function bulkCheckItemGroupsForDelete(ids: string[]): Promise<ItemGroupDeleteCandidate[]> {
@@ -173,11 +145,6 @@ export async function bulkCheckItemGroupsForDelete(ids: string[]): Promise<ItemG
   return ids.map((id) => byId.get(id)).filter((r): r is ItemGroupDeleteCandidate => Boolean(r))
 }
 
-export type BulkDeleteItemGroupsResult = {
-  deleted: { id: string; code: string; name: string }[]
-  blocked: { id: string; code: string; name: string; reasons: string[] }[]
-  failed: { id: string; code: string; name: string; error: string }[]
-}
 
 /**
  * 선택한 품목군 중 삭제 가능한 항목만 삭제한다.

@@ -1,8 +1,5 @@
-import { getEquipmentsForLMS } from "@/lib/actions/equipment-management.actions"
-import {
-  getParameterRows,
-  getParameterPageSummary,
-} from "@/lib/actions/tag-current-value.actions"
+import { getEquipmentsForLMS } from "@/lib/actions/equipment-management.internal"
+import { getParameterRows, getParameterPageSummary } from "@/lib/actions/tag-current-value.internal"
 import { ParametersClient } from "./parameters-client"
 
 export const dynamic = "force-dynamic"

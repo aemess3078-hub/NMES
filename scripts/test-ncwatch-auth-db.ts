@@ -33,7 +33,9 @@ async function main() {
 
   await t("N1 신규 게이트웨이: 발급 응답에만 원문, DB 에는 해시만, 그 키로 인증", async () => {
     loginAs(H.users.DEVELOPER)
-    const created = await integration.createGateway({ siteId: H.siteId, name: "신규" } as never)
+    const createdResult = await integration.createGateway({ siteId: H.siteId, name: "신규" } as never)
+    assert.ok(!("error" in createdResult), "일반 모드에서는 신규 게이트웨이가 등록된다")
+    const created = createdResult as { id: string; apiKey: string }
     assert.match(created.apiKey, /^ncw_/)
     const row = await prisma.edgeGateway.findUniqueOrThrow({ where: { id: created.id } })
     assert.equal(row.apiKey, null)

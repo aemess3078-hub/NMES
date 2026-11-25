@@ -1,10 +1,6 @@
 import { getTenantId } from "@/lib/auth"
-import {
-  getQualityInspections,
-  getWorkOrderOperationsForInspection,
-  getProfilesForInspection,
-  getDefectCodes,
-} from "@/lib/actions/quality.actions"
+import { getQualityInspections } from "@/lib/actions/quality.actions"
+import { getWorkOrderOperationsForInspection, getProfilesForInspection, getDefectCodes } from "@/lib/actions/quality.internal"
 import { InspectionDataTable } from "./inspection-data-table"
 
 export const dynamic = "force-dynamic"
