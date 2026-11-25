@@ -137,10 +137,10 @@ async function main() {
     ])
     const left = await onHand(lotC.id)
     const dest = await prisma.inventoryBalance.findFirst({ where: { tenantId, lotId: lotC.id, warehouseId: wh2.id } })
-    const total = left + N(dest?.qtyOnHand)
+    const total = left + N(dest?.qtyOnHand ?? 0)
     assert.ok(left >= 0)
     assert.equal(issued.ok && moved.success, false, "둘 다 성공하면 중복 사용")
-    assert.equal(total, issued.ok ? 0 : 20, "출고 성공이면 합계 0, 이동 성공이면 합계 20(창고만 이동)")
+    assert.equal(total, issued.ok ? 0 : 20, `출고 성공이면 합계 0, 이동 성공이면 합계 20(창고만 이동) :: ${JSON.stringify({ issuedOk: issued.ok, issuedErr: (issued as { error?: string }).error, moved, left, dest: dest ? N(dest.qtyOnHand) : null, total })}`)
   })
 
   console.log(`\n${pass} passed`)

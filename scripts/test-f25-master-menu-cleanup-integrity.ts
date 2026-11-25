@@ -181,7 +181,8 @@ assertH1(pages.salesOrders, "수주등록", "수주관리", "sales orders")
 assertH1(pages.shipments, "납품정보등록", "출하등록", "shipments")
 
 assertH1(pages.materialStock, "자재재고현황", "원자재 LOT 재고", "material stock")
-assertSourceIncludes(pages.materialStock, "원자재와 소모품의 LOT별 현재고", "material stock description")
+// Phase 4(A-18): 구매 입고된 반제품도 자재재고에 포함되어 설명 문구가 바뀌었다. LOT별 현재고 조회라는 의도는 그대로 확인한다.
+assertSourceIncludes(pages.materialStock, "원자재·소모품과 구매입고된 반제품의 LOT별 현재고", "material stock description")
 assertH1(pages.defects, "불량관리", "불량코드 관리", "defects")
 assertH1(pages.equipmentStats, "통합통계", "설비 통계분석", "equipment statistics")
 assertH1(pages.sites, "사업장관리", "사이트 관리", "sites")
