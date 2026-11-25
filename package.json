@@ -83,6 +83,7 @@
     "test:replenishment-flow": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-replenishment-flow.ts",
     "test:pop-process-filter": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-pop-process-filter.ts",
     "test:outsourcing-excel-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-outsourcing-excel-db.ts",
+    "test:material-excel-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-material-excel-db.ts",
     "test:excel-import-recovery-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-excel-import-recovery-db.ts",
     "test:excel-safe-export": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-excel-safe-export.ts",
     "test:excel-import-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-excel-import-db.ts",

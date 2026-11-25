@@ -7,6 +7,7 @@ import {
   getWarehousesWithStock,
 } from "@/lib/actions/material-issue.actions"
 import { MaterialIssueTable } from "./material-issue-table"
+import { IssueImportButton } from "./issue-import-button"
 
 interface MaterialIssuePageProps {
   searchParams: Promise<{ workOrderId?: string; q?: string; page?: string }>
@@ -46,6 +47,8 @@ export default async function MaterialIssuePage({ searchParams }: MaterialIssueP
             작업지시와 제조번호 기준으로 원자재 LOT를 출고하고 투입 이력을 연결합니다.
           </p>
         </div>
+        <div className="flex items-start gap-3">
+        <IssueImportButton />
         {(pendingCount > 0 || completedCount > 0) && (
           <div className="flex gap-3">
             <SummaryBadge label="출고 대기" value={pendingCount} tone="amber" />
@@ -53,6 +56,7 @@ export default async function MaterialIssuePage({ searchParams }: MaterialIssueP
             <SummaryBadge label="제조번호 보유" value={manufacturingNoCount} tone="blue" />
           </div>
         )}
+        </div>
       </div>
 
       <MaterialIssueTable
