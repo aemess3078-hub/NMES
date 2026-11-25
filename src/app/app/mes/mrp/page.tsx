@@ -16,6 +16,7 @@ export default async function MRPPage() {
     <div className="p-6">
       <div className="mb-6">
         <h1 className="text-[26px] font-bold leading-tight">MRP 자재소요량</h1>
+        <a href="/app/mes/mrp/orders" className="text-[14px] text-primary underline-offset-4 hover:underline">수주 기반 MRP(발주제안·실행이력)로 이동 →</a>
         <p className="text-[14px] text-muted-foreground mt-1">
           생산계획 기반 BOM 전개 → 자재 소요량 계산 → AI 발주 제안
         </p>
