@@ -1060,6 +1060,7 @@ model Warehouse {
   wipMovementsTo        WipMovement[]          @relation("WipMovementToWarehouse")
   defaultForItems       Item[]                 @relation("ItemDefaultWarehouse")
   materialReturnItems   MaterialReturnItem[]
+  stockCounts           StockCount[]
 
   @@unique([siteId, code])
   @@index([tenantId])
@@ -3624,4 +3625,72 @@ model NcwatchSyncLog {
   @@index([tenantId, createdAt])
   @@index([result])
   @@map("ncwatch_sync_log")
+}
+
+// ─── 재고실사 (Phase 4, D-03) ────────────────────────────────────────────────
+// 창고 단위로 실사를 시작하면 그 시점 재고(LOT 포함)를 스냅샷으로 담고, 실제수량을 입력한 뒤 관리자가 확정하면
+// 차이수량만 기존 재고조정(ADJUST, refType STOCK_ADJUSTMENT) 거래로 반영한다. 확정 이후에는 수정하지 않는다.
+// 진행 중 실사는 창고당 1건(서버가 잠금 후 확인 — partial unique index 는 Prisma 가 표현하지 못해 DB 제약으로 두지 않는다).
+enum StockCountStatus {
+  IN_PROGRESS
+  CONFIRMED
+  CANCELLED
+}
+
+model StockCount {
+  id               String           @id @default(cuid())
+  tenantId         String
+  warehouseId      String
+  countNo          String
+  status           StockCountStatus @default(IN_PROGRESS)
+  scopeNote        String?
+  note             String?
+  startedAt        DateTime         @default(now())
+  startedById      String?
+  startedByName    String?
+  confirmedAt      DateTime?
+  confirmedById    String?
+  confirmedByName  String?
+  /// 확정 요청 ID — 같은 요청의 재전송은 같은 결과를 돌려준다
+  confirmRequestId String?
+  cancelReason     String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  warehouse Warehouse        @relation(fields: [warehouseId], references: [id])
+  lines     StockCountLine[]
+
+  @@unique([tenantId, countNo])
+  @@index([tenantId, startedAt])
+  @@index([tenantId, warehouseId, status])
+}
+
+model StockCountLine {
+  id             String    @id @default(cuid())
+  stockCountId   String
+  balanceId      String?
+  itemId         String
+  itemCode       String
+  itemName       String
+  uom            String
+  lotId          String?
+  lotNo          String?
+  /// 실사 시작 시점의 전산 수량(스냅샷)
+  systemQty      Decimal   @db.Decimal(18, 6)
+  /// 실제 수량 입력값 — 입력하지 않은 줄은 미실사로 남고 조정되지 않는다
+  countedQty     Decimal?  @db.Decimal(18, 6)
+  countedAt      DateTime?
+  countedByName  String?
+  /// 실제 수량을 입력한 순간의 전산 수량 — 확정 시 이 값과 현재 잔고를 비교해 그사이 변동을 감지한다
+  bookQtyAtCount Decimal?  @db.Decimal(18, 6)
+  reason         String?
+  adjustTxNo     String?
+  adjustedDiff   Decimal?  @db.Decimal(18, 6)
+  adjustedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  stockCount StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+
+  @@index([stockCountId])
+  @@index([balanceId])
 }
