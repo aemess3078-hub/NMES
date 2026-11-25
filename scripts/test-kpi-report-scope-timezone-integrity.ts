@@ -17,7 +17,8 @@ function ok(condition: unknown, message: string) {
 
 const kst = read("src/lib/date/kst.ts")
 const productionService = read("src/lib/actions/production-progress.service.ts")
-const productionActions = read("src/lib/actions/production-progress.actions.ts")
+// 일부 공통 헬퍼(기간 검증 등)는 "use server" 밖의 internal 모듈로 옮겼으므로 두 파일을 합쳐서 검사한다(Phase 8-A).
+const productionActions = read("src/lib/actions/production-progress.actions.ts") + read("src/lib/actions/production-progress.internal.ts")
 const productionTypes = read("src/lib/actions/production-progress.types.ts")
 const productionClient = read("src/app/app/mes/production-progress/production-progress-client.tsx")
 const productionSummary = read("src/app/app/mes/production-progress/production-summary.tsx")
