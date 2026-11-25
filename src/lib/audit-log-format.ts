@@ -485,6 +485,7 @@ const PERMISSION_RESOURCE_LABELS: Record<string, string> = {
   EQUIPMENT_MONITOR: "설비현황 모니터링",
   EQUIPMENT_CONNECTION: "설비연동",
   TAG_MANAGEMENT: "태그관리",
+  INSTRUMENT_CALIBRATION: "계측기 검교정",
   LOT: "LOT/Serial관리",
   DASHBOARD: "대시보드/KPI",
   COMMON_CODE: "코드관리",

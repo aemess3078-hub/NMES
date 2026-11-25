@@ -459,6 +459,7 @@ model Tenant {
   tenantFeatures                TenantFeature[]
   gateways                      EdgeGateway[]
   salesOrders                   SalesOrder[]                   @relation("TenantSalesOrders")
+  measuringInstruments          MeasuringInstrument[]          @relation("TenantMeasuringInstruments")
   shipmentOrders                ShipmentOrder[]                @relation("TenantShipmentOrders")
   purchaseOrders                PurchaseOrder[]                @relation("TenantPurchaseOrders")
   itemPrices                    ItemPrice[]                    @relation("TenantItemPrices")
@@ -3721,4 +3722,92 @@ model ExcelImportRecord {
 
   @@unique([tenantId, kind, documentKey])
   @@index([tenantId, kind, createdAt])
+}
+
+// ─── Phase 5 (D-04): 계측기 검교정 ─────────────────────────────────────────────
+// 검사 측정값(InspectionStandard 계열)과 별개의 기준정보다. 삭제 대신 상태 변경(사용중지·폐기)으로 이력을 보존한다.
+enum InstrumentStatus {
+  ACTIVE
+  SUSPENDED
+  DISPOSED
+}
+
+enum CalibrationStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum CalibrationResult {
+  PASS
+  FAIL
+  CONDITIONAL
+}
+
+model MeasuringInstrument {
+  id                     String           @id @default(cuid())
+  tenantId               String
+  assetNo                String
+  name                   String
+  modelName              String?
+  manufacturer           String?
+  serialNo               String?
+  measurementRange       String?
+  accuracy               String?
+  location               String?
+  department             String?
+  custodianName          String?
+  status                 InstrumentStatus @default(ACTIVE)
+  calibrationCycleMonths Int?
+  lastCalibratedOn       DateTime?        @db.Date
+  nextDueOn              DateTime?        @db.Date
+  note                   String?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  tenant         Tenant                        @relation("TenantMeasuringInstruments", fields: [tenantId], references: [id])
+  calibrations   InstrumentCalibration[]
+  statusHistory  InstrumentStatusHistory[]
+
+  @@unique([tenantId, assetNo])
+  @@index([tenantId, status])
+  @@index([tenantId, nextDueOn])
+}
+
+model InstrumentCalibration {
+  id             String            @id @default(cuid())
+  tenantId       String
+  instrumentId   String
+  status         CalibrationStatus @default(SCHEDULED)
+  scheduledOn    DateTime?         @db.Date
+  calibratedOn   DateTime?         @db.Date
+  nextDueOn      DateTime?         @db.Date
+  result         CalibrationResult?
+  agency         String?
+  certificateNo  String?
+  performedBy    String?
+  note           String?
+  createdByName  String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  instrument MeasuringInstrument @relation(fields: [instrumentId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, instrumentId])
+  @@index([tenantId, status, scheduledOn])
+}
+
+model InstrumentStatusHistory {
+  id            String           @id @default(cuid())
+  tenantId      String
+  instrumentId  String
+  fromStatus    InstrumentStatus?
+  toStatus      InstrumentStatus
+  reason        String?
+  changedByName String?
+  changedAt     DateTime         @default(now())
+
+  instrument MeasuringInstrument @relation(fields: [instrumentId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, instrumentId, changedAt])
 }

@@ -68,6 +68,7 @@ const MENU_CODE_RESOURCE_MAP: Record<string, string> = {
   gateways: "EQUIPMENT_CONNECTION",
   "equipment-connections": "EQUIPMENT_CONNECTION",
   tags: "TAG_MANAGEMENT",
+  instruments: "INSTRUMENT_CALIBRATION",
   "sales-orders": "SALES_ORDER",
   "order-status": "SALES_ORDER",
   shipments: "SHIPMENT",
