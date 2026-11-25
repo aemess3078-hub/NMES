@@ -47,7 +47,7 @@ export function WorkOrderImportButton() {
         previewAction={previewWorkOrderImport}
         importAction={importWorkOrders}
         resultNoLabel="작업지시번호"
-        describeDoc={(doc) => `${doc.itemName ?? doc.itemCode} · 수량 ${doc.qty === null ? "-" : formatQuantity(doc.qty)}${doc.dueDate ? ` · 납기 ${doc.dueDate}` : ""}${doc.bomVersion ? ` · BOM v${doc.bomVersion}` : ""}${doc.routingCode ? ` · 라우팅 ${doc.routingCode}` : ""}`}
+        describeDoc={(doc) => `${doc.itemName ?? doc.itemCode} · 수량 ${doc.qty === null ? "-" : formatQuantity(doc.qty)}${doc.dueDate ? ` · 납기 ${doc.dueDate}` : ""}${doc.bomVersion ? ` · BOM ${/^v/i.test(doc.bomVersion) ? doc.bomVersion : `v${doc.bomVersion}`}` : ""}${doc.routingCode ? ` · 라우팅 ${doc.routingCode}` : ""}`}
       />
     </>
   )
