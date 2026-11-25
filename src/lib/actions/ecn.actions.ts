@@ -126,7 +126,7 @@ export async function getItemsForECN(tenantId: string) {
   try {
     return await prisma.item.findMany({
       where: { tenantId, itemType: { in: ["FINISHED", "SEMI_FINISHED"] }, status: "ACTIVE" },
-      select: { id: true, code: true, name: true, itemType: true },
+      select: { id: true, code: true, name: true, spec: true, itemType: true },
       orderBy: { name: "asc" },
     })
   } catch (error) {

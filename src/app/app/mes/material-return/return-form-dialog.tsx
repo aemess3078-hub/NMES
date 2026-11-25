@@ -1,5 +1,6 @@
 "use client"
 
+import { formatItemName } from "@/lib/item-display"
 import { useEffect, useState } from "react"
 import {
   Dialog,
@@ -47,7 +48,7 @@ interface ReturnFormDialogProps {
 type SiteOption = { id: string; code: string; name: string }
 type SupplierOption = { id: string; code: string; name: string }
 type PurchaseOrderOption = { id: string; orderNo: string }
-type ItemOption = { id: string; code: string; name: string; uom: string; isLotTracked: boolean }
+type ItemOption = { id: string; code: string; name: string; spec?: string | null; uom: string; isLotTracked: boolean }
 
 type LineItem = {
   key: string
@@ -412,7 +413,7 @@ export function ReturnFormDialog({ open, onOpenChange, mode, materialReturn, onS
                   </SelectTrigger>
                   <SelectContent>
                     {directItemOptions.map((i) => (
-                      <SelectItem key={i.id} value={i.id} className="text-[14px]">[{i.code}] {i.name}</SelectItem>
+                      <SelectItem key={i.id} value={i.id} className="text-[14px]">[{i.code}] {formatItemName(i.name, i.spec)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

@@ -89,7 +89,7 @@ export async function getItemsForBom() {
   const tenantId = await getTenantId()
   return prisma.item.findMany({
     where: { tenantId, itemType: { in: ["FINISHED", "SEMI_FINISHED"] } },
-    select: { id: true, code: true, name: true, itemType: true },
+    select: { id: true, code: true, name: true, spec: true, itemType: true },
     orderBy: { code: "asc" },
   })
 }
@@ -98,7 +98,7 @@ export async function getComponentItems() {
   const tenantId = await getTenantId()
   return prisma.item.findMany({
     where: { tenantId, itemType: { in: ["RAW_MATERIAL", "SEMI_FINISHED", "CONSUMABLE"] } },
-    select: { id: true, code: true, name: true, itemType: true, uom: true },
+    select: { id: true, code: true, name: true, spec: true, itemType: true, uom: true },
     orderBy: { code: "asc" },
   })
 }

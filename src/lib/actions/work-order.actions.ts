@@ -509,7 +509,7 @@ export async function getSites() {
 export async function getItemsForWorkOrder() {
   return prisma.item.findMany({
     where: { itemType: { in: ["FINISHED", "SEMI_FINISHED"] } },
-    select: { id: true, code: true, name: true, itemType: true },
+    select: { id: true, code: true, name: true, spec: true, itemType: true },
     orderBy: { code: "asc" },
   })
 }

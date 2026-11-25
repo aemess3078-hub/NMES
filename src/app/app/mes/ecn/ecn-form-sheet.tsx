@@ -1,5 +1,6 @@
 "use client"
 
+import { formatItemName } from "@/lib/item-display"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useForm, useFieldArray } from "react-hook-form"
@@ -35,7 +36,7 @@ interface Props {
   onOpenChange: (open: boolean) => void
   mode: "create" | "edit"
   editingECN: ECNWithDetails | null
-  items: { id: string; code: string; name: string; itemType: string }[]
+  items: { id: string; code: string; name: string; spec?: string | null; itemType: string }[]
   tenantId: string
   userId: string
 }
@@ -190,7 +191,7 @@ export function ECNFormSheet({ open, onOpenChange, mode, editingECN, items, tena
                 <SelectContent>
                   {items.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
-                      [{item.code}] {item.name}
+                      [{item.code}] {formatItemName(item.name, item.spec)}
                     </SelectItem>
                   ))}
                 </SelectContent>

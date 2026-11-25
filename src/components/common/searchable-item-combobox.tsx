@@ -7,11 +7,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
+import { formatItemName } from "@/lib/item-display"
 
 export type SearchableItemOption = {
   id: string
   code: string
   name: string
+  /** H-14: 규격이 있으면 "품목명 (규격)" 으로 표시하고 검색에도 포함한다 */
+  spec?: string | null
   /** 없으면(공급사 등) 유형 표시·검색을 생략한다 */
   itemType?: string
 }
@@ -52,7 +55,7 @@ export function SearchableItemCombobox({
   disabled = false,
   disabledItemIds = EMPTY_DISABLED_ITEM_IDS,
   placeholder = "품목 선택",
-  searchPlaceholder = "품목코드, 품목명 또는 유형 검색",
+  searchPlaceholder = "품목코드, 품목명, 규격 또는 유형 검색",
   triggerClassName,
   allowClear = false,
   clearLabel = "선택 안 함",
@@ -67,7 +70,7 @@ export function SearchableItemCombobox({
     () =>
       items.map((item) => ({
         ...item,
-        searchText: `${item.code} ${item.name} ${getItemTypeLabel(item.itemType)} ${item.itemType ?? ""} ${(item.itemType ?? "").replaceAll("_", " ")}`
+        searchText: `${item.code} ${item.name} ${item.spec ?? ""} ${getItemTypeLabel(item.itemType)} ${item.itemType ?? ""} ${(item.itemType ?? "").replaceAll("_", " ")}`
           .trim()
           .toLocaleLowerCase(),
       })),
@@ -122,7 +125,7 @@ export function SearchableItemCombobox({
         >
           <span className="min-w-0 truncate text-left">
             {selectedItem
-              ? `[${selectedItem.code}] ${selectedItem.name}${typeSuffix(selectedItem.itemType)}`
+              ? `[${selectedItem.code}] ${formatItemName(selectedItem.name, selectedItem.spec)}${typeSuffix(selectedItem.itemType)}`
               : placeholder}
           </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -212,7 +215,7 @@ export function SearchableItemCombobox({
                   />
                   <span className="min-w-0 flex-1 truncate">
                     <span className="font-mono text-muted-foreground">[{item.code}]</span>{" "}
-                    {item.name}{typeSuffix(item.itemType)}
+                    {formatItemName(item.name, item.spec)}{typeSuffix(item.itemType)}
                   </span>
                   {itemDisabled && (
                     <span className="shrink-0 text-[13px] text-muted-foreground">

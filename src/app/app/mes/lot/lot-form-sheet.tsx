@@ -1,5 +1,6 @@
 "use client"
 
+import { formatItemName } from "@/lib/item-display"
 import { useState, useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -25,7 +26,7 @@ import { CONTEXT_KEY_LABELS } from "@/lib/types/numbering-rule"
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface LotFormSheetProps {
-  items: { id: string; code: string; name: string; itemType: string; uom: string }[]
+  items: { id: string; code: string; name: string; spec?: string | null; itemType: string; uom: string }[]
   tenantId: string
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -217,7 +218,7 @@ export function LotFormSheet({
               label="품목"
               placeholder="품목 선택"
               options={items.map((item) => ({
-                label: `[${item.code}] ${item.name} (${ITEM_TYPE_LABELS[item.itemType] ?? item.itemType})`,
+                label: `[${item.code}] ${formatItemName(item.name, item.spec)} (${ITEM_TYPE_LABELS[item.itemType] ?? item.itemType})`,
                 value: item.id,
               }))}
             />

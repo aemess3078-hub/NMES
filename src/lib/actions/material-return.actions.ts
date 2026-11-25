@@ -279,7 +279,7 @@ export async function getMaterialReturnItemOptions() {
   const tenantId = await getTenantId()
   return prisma.item.findMany({
     where: { tenantId, status: "ACTIVE", itemType: { in: ["RAW_MATERIAL", "SEMI_FINISHED", "CONSUMABLE"] } },
-    select: { id: true, code: true, name: true, uom: true, isLotTracked: true },
+    select: { id: true, code: true, name: true, spec: true, uom: true, isLotTracked: true },
     orderBy: { name: "asc" },
   })
 }

@@ -12,7 +12,7 @@ export default async function OrderMrpPage() {
   const [runs, sites, items, suppliers] = await Promise.all([
     listMrpRuns(),
     getSitesSimple(),
-    prisma.item.findMany({ where: { tenantId: user?.tenantId ?? "", itemType: "FINISHED" }, select: { id: true, code: true, name: true, itemType: true }, orderBy: { code: "asc" }, take: 2000 }),
+    prisma.item.findMany({ where: { tenantId: user?.tenantId ?? "", itemType: "FINISHED" }, select: { id: true, code: true, name: true, spec: true, itemType: true }, orderBy: { code: "asc" }, take: 2000 }),
     prisma.businessPartner.findMany({ where: { tenantId: user?.tenantId ?? "", partnerType: { in: ["SUPPLIER", "BOTH"] } }, select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
   ])
   return (

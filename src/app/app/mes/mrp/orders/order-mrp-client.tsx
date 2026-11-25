@@ -14,7 +14,7 @@ import { formatQuantity } from "@/lib/utils"
 
 const newKey = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
-export function OrderMrpClient({ runs, sites, fgItems, suppliers, role }: { runs: MrpRunListRow[]; sites: Array<{ id: string; name: string }>; fgItems: Array<{ id: string; code: string; name: string; itemType: string }>; suppliers: Array<{ id: string; code: string; name: string }>; role: string }) {
+export function OrderMrpClient({ runs, sites, fgItems, suppliers, role }: { runs: MrpRunListRow[]; sites: Array<{ id: string; name: string }>; fgItems: Array<{ id: string; code: string; name: string; spec?: string | null; itemType: string }>; suppliers: Array<{ id: string; code: string; name: string }>; role: string }) {
   const router = useRouter()
   const [to, setTo] = useState("")
   const [draft, setDraft] = useState(false)

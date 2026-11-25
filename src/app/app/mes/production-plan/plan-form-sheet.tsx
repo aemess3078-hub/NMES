@@ -70,7 +70,7 @@ interface PlanFormSheetProps {
   mode: "create" | "edit"
   plan?: PlanWithDetails | null
   sites: { id: string; code: string; name: string; type: string }[]
-  items: { id: string; code: string; name: string; itemType: string }[]
+  items: { id: string; code: string; name: string; spec?: string | null; itemType: string }[]
   tenantId: string
   open: boolean
   onOpenChange: (open: boolean) => void

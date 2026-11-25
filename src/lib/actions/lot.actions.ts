@@ -286,6 +286,7 @@ export async function getItemsForLot() {
       id: true,
       code: true,
       name: true,
+      spec: true,
       itemType: true,
       uom: true,
       categoryId: true,
