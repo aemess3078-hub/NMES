@@ -1,5 +1,6 @@
 "use client"
 
+import { suggestFifoLots } from "@/lib/material-issue/lot-fifo"
 import { useEffect, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { AlertCircle, Plus, Tag, X } from "lucide-react"
@@ -94,6 +95,30 @@ export function IssueFormDialog({
     setLotSplitsMap((prev) => ({
       ...prev,
       [itemId]: [...(prev[itemId] ?? []), { key: `${itemId}-${Date.now()}`, lotValue: "", qty: "" }],
+    }))
+  }
+
+  // FIFO 제안: 필요수량을 입고일이 오래된 적격 LOT 부터 나눠 채운다. 출고하지 않는다 — 사용자가 확인·수정한 뒤 직접 출고한다.
+  const [fifoMessage, setFifoMessage] = useState<Record<string, string>>({})
+  const suggestFifo = (itemId: string, requiredQty: number) => {
+    const options = lotStockMap[itemId] ?? []
+    const suggestion = suggestFifoLots(
+      options.map((o) => ({ lotId: o.lotId, lotNo: o.lotNo, warehouseId: o.warehouseId, qtyAvailable: o.qtyAvailable, inboundAt: o.inboundAt ?? null })),
+      requiredQty,
+    )
+    if (suggestion.lots.length === 0) {
+      setFifoMessage((prev) => ({ ...prev, [itemId]: "제안할 수 있는 가용 LOT 가 없습니다." }))
+      return
+    }
+    setLotSplitsMap((prev) => ({
+      ...prev,
+      [itemId]: suggestion.lots.map((l, i) => ({ key: `${itemId}-fifo-${i}-${Date.now()}`, lotValue: `${l.lotId}:${l.warehouseId}`, qty: String(l.qty) })),
+    }))
+    setFifoMessage((prev) => ({
+      ...prev,
+      [itemId]: suggestion.shortage > 0
+        ? `가용재고가 부족해 ${formatQuantity(suggestion.shortage)} 만큼 채우지 못했습니다. 제안 내용을 확인한 뒤 수정해 주세요.`
+        : "입고일이 오래된 LOT 순서로 제안했습니다. 수량·LOT 를 확인하고 필요하면 수정해 주세요.",
     }))
   }
 
@@ -538,6 +563,17 @@ export function IssueFormDialog({
                               <Plus className="h-3.5 w-3.5" />
                               LOT 추가
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => suggestFifo(material.itemId, material.pendingQty)}
+                              disabled={lotLoading || lotOptions.length === 0}
+                              className="ml-3 text-[12px] text-emerald-700 hover:text-emerald-900 disabled:text-muted-foreground transition-colors"
+                            >
+                              FIFO 제안
+                            </button>
+                            {fifoMessage[material.itemId] && (
+                              <p className="text-[12px] text-muted-foreground">{fifoMessage[material.itemId]}</p>
+                            )}
 
                             {/* 합계 표시 */}
                             {splitTotal > 0 && (

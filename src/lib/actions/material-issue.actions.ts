@@ -63,6 +63,8 @@ export type LotStockOption = {
   warehouseName: string
   qtyAvailable: number
   unit: string
+  /** FIFO 기준 입고일(ISO) */
+  inboundAt?: string | null
 }
 
 export type WorkOrderForIssue = {
@@ -343,12 +345,21 @@ export async function getLotStockByItems(
       qtyAvailable: { gt: 0 },
     },
     include: {
-      lot: { select: { id: true, lotNo: true, status: true, expiryDate: true } },
+      lot: { select: { id: true, lotNo: true, status: true, expiryDate: true, createdAt: true } },
       item: { select: { uom: true } },
       warehouse: { select: { id: true, code: true, name: true } },
     },
     orderBy: [{ lot: { lotNo: "asc" } }, { warehouse: { name: "asc" } }],
   })
+
+  // FIFO 기준 입고일: LOT 의 가장 이른 입고(RECEIPT) 거래. 없으면 LOT 생성일.
+  const lotIds = Array.from(new Set(balances.map((b) => b.lotId).filter((id): id is string => !!id)))
+  const inboundRows = lotIds.length === 0 ? [] : await prisma.inventoryTransaction.groupBy({
+    by: ["lotId"],
+    where: { tenantId, txType: "RECEIPT", lotId: { in: lotIds } },
+    _min: { txAt: true },
+  })
+  const inboundByLot = new Map(inboundRows.map((r) => [r.lotId, r._min.txAt]))
 
   const result: Record<string, LotStockOption[]> = {}
   for (const b of balances) {
@@ -364,7 +375,12 @@ export async function getLotStockByItems(
       warehouseName: b.warehouse.name,
       qtyAvailable: Number(b.qtyAvailable),
       unit: b.item.uom,
+      inboundAt: (inboundByLot.get(b.lot.id) ?? b.lot.createdAt).toISOString(),
     })
+  }
+  // 화면의 LOT 목록은 입고일이 오래된 순(FIFO)으로 보여 준다.
+  for (const list of Object.values(result)) {
+    list.sort((a, b) => (a.inboundAt ?? "").localeCompare(b.inboundAt ?? "") || a.lotNo.localeCompare(b.lotNo))
   }
   return result
 }
