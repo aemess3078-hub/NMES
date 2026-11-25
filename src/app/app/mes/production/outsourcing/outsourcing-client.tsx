@@ -54,6 +54,7 @@ import {
 } from "@/lib/actions/outsourcing.actions"
 import { PurchaseOrderStatus } from "@prisma/client"
 import { formatQuantity } from "@/lib/utils"
+import { OutsourcingIssueImportButton } from "./outsourcing-issue-import-button"
 
 // ─── WipUnit status display ───────────────────────────────────────────────────
 
@@ -1328,6 +1329,7 @@ export function OutsourcingClient({ data }: Props) {
           {/* Tab 1: 외주발주 현황 */}
           <TabsContent value="orders" className="p-0">
             <div className="px-4 py-3 border-b flex justify-end">
+              <OutsourcingIssueImportButton />
               <Button
                 size="sm"
                 className="h-9 text-[13px]"

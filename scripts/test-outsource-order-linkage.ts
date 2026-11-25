@@ -51,21 +51,27 @@ check("issueWipUnitToOutsourcing keeps PURCHASE_ORDER UPDATE guard", () => {
 check("inspectOutsourcedWipUnit keeps QUALITY_INSPECTION CREATE guard", () => {
   assert.match(actions, /inspectOutsourcedWipUnit[\s\S]*requireResourcePermission\("QUALITY_INSPECTION", "CREATE"\)/)
 })
+const issueCore = read("src/lib/outsourcing-issue.server.ts") // 외주출고 검증·트랜잭션은 엑셀 일괄 등록과 공용 모듈로 분리됨
+check("issueWipUnitToOutsourcing delegates to the shared issue core (same validation for screen and Excel)", () => {
+  assert.match(actions, /prepareWipIssue\(tenantId, data\.wipUnitId, data\.outsourcingOrderId\)/)
+  assert.match(actions, /applyWipIssueInTx\(tx,/)
+})
 check("issue validates PurchaseOrder tenant and outsourcing marker", () => {
-  assert.match(actions, /purchaseOrder\.tenantId !== tenantId \|\| !isOutsourcingPurchaseOrder\(purchaseOrder\)/)
+  assert.match(issueCore, /purchaseOrder\.tenantId !== tenantId \|\| !isOutsourcingPurchaseOrder\(purchaseOrder\)/)
 })
 check("issue validates supplier tenant/type", () => {
-  assert.match(actions, /purchaseOrder\.supplier\.tenantId !== tenantId/)
-  assert.match(actions, /SUPPLIER", "BOTH"/)
+  assert.match(issueCore, /purchaseOrder\.supplier\.tenantId !== tenantId/)
+  assert.match(issueCore, /SUPPLIER", "BOTH"/)
+  assert.match(issueCore, /SUPPLIER", "BOTH"/)
 })
 check("issue validates purchase order site equals work order site", () => {
-  assert.match(actions, /purchaseOrder\.siteId !== wipUnit\.workOrderOperation\.workOrder\.siteId/)
+  assert.match(issueCore, /purchaseOrder\.siteId !== wipUnit\.workOrderOperation\.workOrder\.siteId/)
 })
 check("issue creates PurchaseOrderItem with workOrderOperationId", () => {
   assert.match(actions, /purchaseOrderItem\.create\([\s\S]*workOrderOperationId: wipUnit\.workOrderOperationId/)
 })
 check("issue rejects same PO same item linked to another operation", () => {
-  assert.match(actions, /같은 외주발주에 동일 품목의 다른 공정을 함께 연결할 수 없습니다/)
+  assert.match(issueCore, /같은 외주발주에 동일 품목의 다른 공정을 함께 연결할 수 없습니다/)
 })
 check("issue movement references PurchaseOrderItem instead of PurchaseOrder header", () => {
   assert.match(actions, /sourceType: "PurchaseOrderItem"/)
@@ -94,7 +100,7 @@ check("receive prevents cumulative receivedQty over ordered qty", () => {
   assert.match(actions, /receivedQty: \{ increment: wipUnit\.qty \}/)
 })
 check("issue prevents cumulative outsourced qty over ordered qty", () => {
-  assert.match(actions, /외주출고수량은 외주발주수량을 초과할 수 없습니다/)
+  assert.match(issueCore, /외주출고수량은 외주발주수량을 초과할 수 없습니다/)
 })
 check("WipUnit status transition keeps OUTSOURCED then RECEIVED then inspection release", () => {
   assert.match(actions, /status: "OUTSOURCED"/)

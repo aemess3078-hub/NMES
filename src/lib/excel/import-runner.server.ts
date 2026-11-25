@@ -59,6 +59,8 @@ type RunParams = {
   strategy: ImportStrategy
   /** ATOMIC_AUDIT 일 때 확인할 감사로그 대상(예: "SalesOrder") */
   auditEntityType?: string
+  /** 연결 근거 감사로그의 동작(기본 CREATE, 기존 문서를 바꾸는 작업은 UPDATE) */
+  auditAction?: "CREATE" | "UPDATE"
   /** 업무 문서를 만든다. ATOMIC_AUDIT 는 recordId 를 생성 함수에 넘겨 같은 트랜잭션에서 DONE 처리하게 한다. */
   execute: (recordId: string) => Promise<{ entityId?: string | null; entityNo?: string | null }>
 }
@@ -66,7 +68,7 @@ type RunParams = {
 async function findLinkedDocument(params: RunParams, recordId: string) {
   if (params.strategy !== "ATOMIC_AUDIT" || !params.auditEntityType) return null
   const log = await prisma.auditLog.findFirst({
-    where: { tenantId: params.tenantId, entityType: params.auditEntityType, action: "CREATE", afterData: { path: ["importRecordId"], equals: recordId } },
+    where: { tenantId: params.tenantId, entityType: params.auditEntityType, action: params.auditAction ?? "CREATE", afterData: { path: ["importRecordId"], equals: recordId } },
     select: { entityId: true, afterData: true },
   })
   if (!log) return null
