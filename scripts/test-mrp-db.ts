@@ -257,6 +257,29 @@ async function main() {
     assert.ok(m(afterClose, "RM1")!.fromScheduled < sched || sched === 0, "종결 후 예정입고에서 제외")
   })
 
+  await t("M13 구매조건 올림: 필요 274, 최소발주 50·배수 10 → 제안 280 을 그대로 작성중 발주로 만들 수 있다(올림 수량까지 허용), 280 초과는 거부", async () => {
+    const fg3 = await mk("FG3", "FINISHED")
+    const rm3 = await mk("RM3", "RAW_MATERIAL")
+    await prisma.bOM.create({ data: { tenantId, itemId: fg3.id, version: "1", status: "ACTIVE", isDefault: true, bomItems: { create: [{ componentItemId: rm3.id, seq: 1, qtyPer: 1, scrapRate: 0 }] } } })
+    await prisma.salesOrder.create({ data: { tenantId, siteId: H.siteId, customerId: customer.id, orderNo: "SO-M13", orderDate: new Date(), deliveryDate: at(day(30)), status: "CONFIRMED", items: { create: [{ itemId: fg3.id, qty: 274 }] } } })
+    assert.ok((await sup.saveItemSupplier({ itemId: rm3.id, supplierId: supA.id, isDefault: true, leadTimeDays: 3, moq: 50, orderMultiple: 10 })).success)
+    const v = await run()
+    const sug = v.suggestions.find((x) => x.itemCode === "RM3")!
+    assert.equal(sug.shortageQty, 274)
+    assert.equal(sug.suggestedQty, 280)
+    const saved = await mrp.saveMrpRun({ requestKey: "m13-" + Date.now() + "-cccccccc" })
+    assert.ok(saved.success)
+    const detail = (await mrp.getMrpRunDetail(saved.success ? saved.data.runId : ""))!
+    const s = detail.suggestions.find((x) => x.itemCode === "RM3")!
+    const over = await mrp.createDraftPurchaseOrdersFromMrpRun({ runId: detail.id, requestId: "m13-over-" + Date.now() + "-xx", siteId: H.siteId, selections: [{ suggestionId: s.id, qty: 290, supplierId: supA.id }] })
+    assert.equal(over.success, false)
+    const ok = await mrp.createDraftPurchaseOrdersFromMrpRun({ runId: detail.id, requestId: "m13-ok-" + Date.now() + "-xx", siteId: H.siteId, selections: [{ suggestionId: s.id, qty: 280, supplierId: supA.id }] })
+    assert.ok(ok.success, JSON.stringify(ok))
+    // 만든 뒤 다시 계산하면(작성중 발주 포함) 이 자재의 필요량이 해소되어 중복 발주 제안이 사라진다
+    const again = await run({ includeDraftReceipts: true })
+    assert.ok(!again.suggestions.some((x) => x.itemCode === "RM3"), "작성중 발주가 예정입고로 반영되어 중복 제안 없음")
+  })
+
   console.log(`\n${pass} passed`)
   await cleanupHarness(H).catch(() => undefined)
 }

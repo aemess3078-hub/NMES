@@ -255,7 +255,12 @@ export async function createDraftPurchaseOrdersFromMrpRun(input: { runId: string
       const requestedByItem = new Map<string, bigint>()
       for (const l of lines) requestedByItem.set(l.sug.itemId, (requestedByItem.get(l.sug.itemId) ?? BigInt(0)) + l.qty)
       for (const [itemId, qty] of Array.from(requestedByItem.entries())) {
-        const need = needByItem.get(itemId) ?? BigInt(0)
+        // 허용 상한 = 현재 필요량에 같은 공급처의 구매조건(최소발주수량·배수)을 적용한 수량(제안수량이 올림된 값이므로 그 값까지는 허용)
+        const needRaw = needByItem.get(itemId) ?? BigInt(0)
+        const firstLine = lines.find((l) => l.sug.itemId === itemId)!
+        const link = supplierLinks.find((x) => x.itemId === itemId && x.supplierId === firstLine.supplierId)
+        const termed = link && needRaw > BigInt(0) ? applySupplierTerms(Number(formatScaledQty(needRaw)), { moq: link.moq === null ? null : Number(link.moq), orderMultiple: link.orderMultiple === null ? null : Number(link.orderMultiple) }) : null
+        const need = termed && termed.ok ? toScaledQty(termed.qty) : needRaw
         if (qty > need) {
           const code = lines.find((l) => l.sug.itemId === itemId)!.sug.item.code
           throw new UserError(`${code}: 현재 기준 필요량(${formatScaledQty(need)})을 넘는 발주입니다. 재고·기존 발주·수요가 바뀌었으니 MRP 를 다시 실행해 주세요.`)
