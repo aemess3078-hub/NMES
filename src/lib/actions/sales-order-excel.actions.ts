@@ -13,8 +13,9 @@ import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
 import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-result"
-import { UserError, toUserMessage } from "@/lib/errors/user-error"
+import { UserError } from "@/lib/errors/user-error"
 import { createSalesOrder } from "@/lib/actions/sales-order.actions"
+import { isStaleClaim, runImportDocument } from "@/lib/excel/import-runner.server"
 import {
   IMPORT_MAX_DOCUMENTS,
   IMPORT_MAX_TEXT_LENGTH,
@@ -136,7 +137,7 @@ async function validateDocuments(tenantId: string, rows: RawImportRow[]): Promis
       const hash = hashContent({ customerCode, orderDate, deliveryDate, note, items: docItems.map((i) => [i.itemCode, i.qty, i.unitPrice ?? null, i.itemDeliveryDate ?? null]) })
       doc.existingOrderNo = record.entityNo
       // 같은 내용이면 이미 등록(DONE)됐거나 다른 업로드가 지금 처리 중(CLAIMED)이다 → 둘 다 건너뛴다(중복 생성 방지, 오류 아님)
-      if (record.contentHash === hash) doc.status = "DUPLICATE"
+      if (record.contentHash === hash) doc.status = record.status === "CLAIMED" && isStaleClaim(record.updatedAt) ? "VALID" : "DUPLICATE"
       else {
         doc.status = "INVALID"
         doc.issues.push({ rowNum: first.rowNum, column: "문서키", message: `이 문서키는 이미 다른 내용으로 등록되었습니다${record.entityNo ? ` (${record.entityNo})` : ""}. 새 문서키를 사용해 주세요.` })
@@ -203,42 +204,38 @@ export async function importSalesOrders(input: { rows: RawImportRow[]; acceptPar
         outcomes.push({ documentKey: doc.documentKey, status: "SKIPPED_DUPLICATE", orderNo: doc.existingOrderNo ?? undefined, message: "이미 등록된 문서입니다." })
         continue
       }
-      // 문서키 선점(동시 업로드·재전송 방어). 이미 선점되어 있으면 건너뜀.
-      const hash = contentHashOf(doc)
-      let claimId: string
-      try {
-        const claim = await prisma.excelImportRecord.create({
-          data: { tenantId, kind: KIND, documentKey: doc.documentKey, contentHash: hash, status: "CLAIMED", createdById: actor.profileId, createdByName: actor.name },
-        })
-        claimId = claim.id
-      } catch {
-        outcomes.push({ documentKey: doc.documentKey, status: "SKIPPED_DUPLICATE", message: "같은 문서키가 이미 처리되었거나 처리 중입니다." })
-        continue
-      }
-      try {
-        const itemRows = await prisma.item.findMany({ where: { tenantId, code: { in: doc.items.map((i) => i.itemCode) } }, select: { id: true, code: true } })
-        const itemIdByCode = new Map(itemRows.map((i) => [i.code, i.id]))
-        const customer = await prisma.businessPartner.findFirstOrThrow({ where: { tenantId, code: doc.customerCode }, select: { id: true } })
-        const order = await createSalesOrder(tenantId, siteId, {
-          customerId: customer.id,
-          orderDate: new Date(`${doc.orderDate}T00:00:00.000`),
-          deliveryDate: new Date(`${doc.deliveryDate}T00:00:00.000`),
-          status: "CONFIRMED",
-          note: doc.note ?? undefined,
-          items: doc.items.map((i) => ({
-            itemId: itemIdByCode.get(i.itemCode)!,
-            qty: i.qty,
-            unitPrice: i.unitPrice,
-            deliveryDate: i.itemDeliveryDate ? new Date(`${i.itemDeliveryDate}T00:00:00.000`) : undefined,
-          })),
-        })
-        await prisma.excelImportRecord.update({ where: { id: claimId }, data: { status: "DONE", entityId: order.id, entityNo: order.orderNo } })
-        outcomes.push({ documentKey: doc.documentKey, status: "CREATED", orderNo: order.orderNo })
-      } catch (e) {
-        // 생성 실패 → 선점을 풀어 이 문서만 다시 올릴 수 있게 한다
-        await prisma.excelImportRecord.delete({ where: { id: claimId } }).catch(() => undefined)
-        outcomes.push({ documentKey: doc.documentKey, status: "FAILED", message: toUserMessage(e, "수주를 등록하지 못했습니다. 잠시 후 다시 시도해 주세요.") })
-      }
+      // 문서 단위 실행: 문서키 선점 → 수주 생성과 완료 기록을 같은 트랜잭션에서 처리 → 중단·응답 유실 시 재업로드로 안전하게 복구(import-runner 참고)
+      const run = await runImportDocument({
+        tenantId, kind: KIND, documentKey: doc.documentKey, contentHash: contentHashOf(doc),
+        actor: { profileId: actor.profileId, name: actor.name }, strategy: "ATOMIC_AUDIT", auditEntityType: "SalesOrder",
+        execute: async (recordId) => {
+          const itemRows = await prisma.item.findMany({ where: { tenantId, code: { in: doc.items.map((i) => i.itemCode) } }, select: { id: true, code: true } })
+          const itemIdByCode = new Map(itemRows.map((i) => [i.code, i.id]))
+          const customer = await prisma.businessPartner.findFirstOrThrow({ where: { tenantId, code: doc.customerCode }, select: { id: true } })
+          const order = await createSalesOrder(
+            tenantId,
+            siteId,
+            {
+              customerId: customer.id,
+              orderDate: new Date(`${doc.orderDate}T00:00:00.000`),
+              deliveryDate: new Date(`${doc.deliveryDate}T00:00:00.000`),
+              status: "CONFIRMED",
+              note: doc.note ?? undefined,
+              items: doc.items.map((i) => ({
+                itemId: itemIdByCode.get(i.itemCode)!,
+                qty: i.qty,
+                unitPrice: i.unitPrice,
+                deliveryDate: i.itemDeliveryDate ? new Date(`${i.itemDeliveryDate}T00:00:00.000`) : undefined,
+              })),
+            },
+            { importRecordId: recordId },
+          )
+          return { entityId: order.id, entityNo: order.orderNo }
+        },
+      })
+      if (run.status === "CREATED" || run.status === "RECOVERED") outcomes.push({ documentKey: doc.documentKey, status: "CREATED", orderNo: run.entityNo ?? undefined, message: run.status === "RECOVERED" ? run.message : undefined })
+      else if (run.status === "SKIPPED_DUPLICATE") outcomes.push({ documentKey: doc.documentKey, status: "SKIPPED_DUPLICATE", orderNo: run.entityNo ?? undefined, message: run.message })
+      else outcomes.push({ documentKey: doc.documentKey, status: "FAILED", message: run.message })
     }
     return actionOk({
       outcomes,

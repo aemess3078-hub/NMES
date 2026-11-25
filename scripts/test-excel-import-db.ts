@@ -235,6 +235,34 @@ async function main() {
     assert.equal(await woCount(), before + 2)
   })
 
+
+  await t("W4 P-6: BOM버전·라우팅코드 열로 선택 입력 — 지정한 값 사용, 없는 값은 선택 가능 목록과 함께 오류, 비우면 기본 정책", async () => {
+    await prisma.routing.updateMany({ where: { tenantId, code: "RT-2" }, data: { status: "ACTIVE" } }) // 공통 라우팅 2개 → 기본 정책으로는 모호
+    const bom2 = await prisma.bOM.create({ data: { tenantId, itemId: itemA.id, version: "2", isDefault: false, status: "ACTIVE", bomItems: { create: [{ componentItemId: (await prisma.item.findFirstOrThrow({ where: { tenantId, code: "RM-FG-A" } })).id, seq: 1, qtyPer: 2 }] } } })
+    void bom2
+    const rows = [
+      W("P6-OK", { "BOM버전": "2", "라우팅코드": "RT-2" }, 3),
+      W("P6-NOBOM", { "BOM버전": "9" }, 4),
+      W("P6-NORT", { "라우팅코드": "RT-X" }, 5),
+      W("P6-AMBIG", {}, 6), // 라우팅 2개·기본 없음 → 모호
+    ]
+    const p = await woImport.previewWorkOrderImport(rows)
+    assert.equal(p.success, true)
+    if (!p.success) return
+    const doc = (k: string) => p.data.docs.find((d) => d.documentKey === k)!
+    assert.equal(doc("P6-OK").status, "VALID")
+    assert.equal(doc("P6-OK").bomVersion, "2")
+    assert.equal(doc("P6-OK").routingCode, "RT-2")
+    assert.ok(doc("P6-NOBOM").issues.some((i) => i.column === "BOM버전" && /선택 가능/.test(i.message)))
+    assert.ok(doc("P6-NORT").issues.some((i) => i.column === "라우팅코드" && /선택 가능/.test(i.message)))
+    assert.ok(doc("P6-AMBIG").issues.some((i) => /라우팅코드 열/.test(i.message)))
+    const r = await woImport.importWorkOrders({ rows: [W("P6-OK", { "BOM버전": "2", "라우팅코드": "RT-2" }, 3)] })
+    assert.equal(r.success && r.data.created, 1)
+    const wo = await prisma.workOrder.findFirstOrThrow({ where: { tenantId, orderNo: (r.success ? r.data.outcomes[0].orderNo : "")! }, include: { bom: true, routing: true } })
+    assert.equal(wo.bom.version, "2")
+    assert.equal(wo.routing.code, "RT-2")
+    await prisma.routing.updateMany({ where: { tenantId, code: "RT-2" }, data: { status: "INACTIVE" } })
+  })
   console.log(`\n${pass} passed`)
   await cleanupHarness(H)
 }

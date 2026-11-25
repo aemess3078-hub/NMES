@@ -12,8 +12,9 @@ import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
 import { actionError, actionOk, type ActionResult } from "@/lib/errors/action-result"
-import { UserError, toUserMessage } from "@/lib/errors/user-error"
+import { UserError } from "@/lib/errors/user-error"
 import { createWorkOrder, getRoutingsForItem } from "@/lib/actions/work-order.actions"
+import { isStaleClaim, runImportDocument } from "@/lib/excel/import-runner.server"
 import {
   IMPORT_MAX_DOCUMENTS,
   IMPORT_MAX_TEXT_LENGTH,
@@ -38,6 +39,9 @@ export type WorkOrderImportDoc = {
   dueDate: string | null
   bomVersion: string | null
   routingCode: string | null
+  /** 엑셀에서 지정한 BOM 버전·라우팅 코드(비워 두면 기본 선택 정책) */
+  requestedBomVersion?: string | null
+  requestedRoutingCode?: string | null
   status: "VALID" | "INVALID" | "DUPLICATE"
   issues: RowIssue[]
   existingOrderNo?: string | null
@@ -74,6 +78,8 @@ async function validateDocuments(tenantId: string, rows: RawImportRow[]): Promis
     const itemCode = cellText(row["품목코드"]).slice(0, IMPORT_MAX_TEXT_LENGTH)
     const qty = parsePositiveQty(row["수량"])
     const dueDate = cellText(row["납기일"]) ? parseDateCell(row["납기일"]) : null
+    const requestedBomVersion = cellText(row["BOM버전"]).slice(0, IMPORT_MAX_TEXT_LENGTH) || null
+    const requestedRoutingCode = cellText(row["라우팅코드"]).slice(0, IMPORT_MAX_TEXT_LENGTH) || null
     const item = itemByCode.get(itemCode)
     let bomId: string | undefined
     let bomVersion: string | null = null
@@ -89,26 +95,28 @@ async function validateDocuments(tenantId: string, rows: RawImportRow[]): Promis
 
     if (item && item.status === "ACTIVE") {
       const itemBoms = boms.filter((b) => b.itemId === item.id)
-      const defaultBom = itemBoms.find((b) => b.isDefault) ?? (itemBoms.length === 1 ? itemBoms[0] : undefined)
-      if (!defaultBom) issues.push({ rowNum, column: "품목코드", message: itemBoms.length === 0 ? `사용 중인 BOM 이 없습니다: ${itemCode}` : `기본 BOM 이 지정되어 있지 않아 BOM 을 하나로 정할 수 없습니다: ${itemCode}` })
+      const chosenBom = requestedBomVersion ? itemBoms.find((b) => b.version === requestedBomVersion) : undefined
+      const defaultBom = requestedBomVersion ? chosenBom : (itemBoms.find((b) => b.isDefault) ?? (itemBoms.length === 1 ? itemBoms[0] : undefined))
+      if (!defaultBom) issues.push({ rowNum, column: requestedBomVersion ? "BOM버전" : "품목코드", message: requestedBomVersion ? `이 품목의 사용 중인 BOM 중 버전 "${requestedBomVersion}" 이(가) 없습니다: ${itemCode}${itemBoms.length > 0 ? ` (선택 가능: ${itemBoms.map((b) => b.version).join(", ")})` : ""}` : itemBoms.length === 0 ? `사용 중인 BOM 이 없습니다: ${itemCode}` : `기본 BOM 이 지정되어 있지 않아 BOM 을 하나로 정할 수 없습니다. BOM버전 열에 버전을 입력해 주세요: ${itemCode} (선택 가능: ${itemBoms.map((b) => b.version).join(", ")})` })
       else { bomId = defaultBom.id; bomVersion = defaultBom.version }
       const routings = await getRoutingsForItem(item.id)
-      const defaultRouting = routings.find((r) => r.isDefault) ?? (routings.length === 1 ? routings[0] : undefined)
-      if (!defaultRouting) issues.push({ rowNum, column: "품목코드", message: routings.length === 0 ? `사용 가능한 라우팅이 없습니다: ${itemCode}` : `기본 라우팅이 지정되어 있지 않아 라우팅을 하나로 정할 수 없습니다: ${itemCode}` })
+      const chosenRouting = requestedRoutingCode ? routings.find((r) => r.code === requestedRoutingCode) : undefined
+      const defaultRouting = requestedRoutingCode ? chosenRouting : (routings.find((r) => r.isDefault) ?? (routings.length === 1 ? routings[0] : undefined))
+      if (!defaultRouting) issues.push({ rowNum, column: requestedRoutingCode ? "라우팅코드" : "품목코드", message: requestedRoutingCode ? `이 품목에 사용할 수 있는 라우팅 중 코드 "${requestedRoutingCode}" 이(가) 없습니다: ${itemCode}${routings.length > 0 ? ` (선택 가능: ${routings.map((r) => r.code).join(", ")})` : ""}` : routings.length === 0 ? `사용 가능한 라우팅이 없습니다: ${itemCode}` : `기본 라우팅이 지정되어 있지 않아 라우팅을 하나로 정할 수 없습니다. 라우팅코드 열에 코드를 입력해 주세요: ${itemCode} (선택 가능: ${routings.map((r) => r.code).join(", ")})` })
       else if (defaultRouting.operations.length === 0) issues.push({ rowNum, column: "품목코드", message: `라우팅에 공정이 없습니다: ${defaultRouting.code}` })
       else { routingId = defaultRouting.id; routingCode = defaultRouting.code; operations = defaultRouting.operations.map((o) => ({ routingOperationId: o.id, seq: o.seq })) }
     }
 
     const doc: Resolved = {
-      documentKey: group.key, rowNum, itemCode, itemName: item?.name ?? null, qty, dueDate, bomVersion, routingCode,
+      documentKey: group.key, rowNum, itemCode, itemName: item?.name ?? null, qty, dueDate, bomVersion, routingCode, requestedBomVersion, requestedRoutingCode,
       status: issues.length > 0 ? "INVALID" : "VALID", issues, itemId: item?.id, bomId, routingId, operations,
     }
     const record = recordByKey.get(group.key)
     if (record) {
-      const hash = hashContent({ itemCode, qty, dueDate })
+      const hash = hashContent({ itemCode, qty, dueDate, bom: requestedBomVersion ?? null, routing: requestedRoutingCode ?? null })
       doc.existingOrderNo = record.entityNo
       // 같은 내용이면 이미 등록(DONE)됐거나 다른 업로드가 지금 처리 중(CLAIMED)이다 → 둘 다 건너뛴다(중복 생성 방지, 오류 아님)
-      if (record.contentHash === hash) doc.status = "DUPLICATE"
+      if (record.contentHash === hash) doc.status = record.status === "CLAIMED" && isStaleClaim(record.updatedAt) ? "VALID" : "DUPLICATE"
       else {
         doc.status = "INVALID"
         doc.issues.push({ rowNum, column: "문서키", message: record.status === "CLAIMED" ? "같은 문서키가 처리 중입니다. 잠시 뒤 다시 확인해 주세요." : `이 문서키는 이미 다른 내용으로 등록되었습니다${record.entityNo ? ` (${record.entityNo})` : ""}. 새 문서키를 사용해 주세요.` })
@@ -168,31 +176,25 @@ export async function importWorkOrders(input: { rows: RawImportRow[]; acceptPart
         outcomes.push({ documentKey: doc.documentKey, status: "SKIPPED_DUPLICATE", orderNo: doc.existingOrderNo ?? undefined, message: "이미 등록된 문서입니다." })
         continue
       }
-      let claimId: string
-      try {
-        const claim = await prisma.excelImportRecord.create({
-          data: { tenantId, kind: KIND, documentKey: doc.documentKey, contentHash: hashContent({ itemCode: doc.itemCode, qty: doc.qty, dueDate: doc.dueDate }), status: "CLAIMED", createdById: actor.profileId, createdByName: actor.name },
-        })
-        claimId = claim.id
-      } catch {
-        outcomes.push({ documentKey: doc.documentKey, status: "SKIPPED_DUPLICATE", message: "같은 문서키가 이미 처리되었거나 처리 중입니다." })
-        continue
-      }
-      try {
-        const created = await createWorkOrder(
-          {
-            siteId: site.id, itemId: doc.itemId!, bomId: doc.bomId!, routingId: doc.routingId!, orderNo: "AUTO",
-            plannedQty: doc.qty!, status: "DRAFT", dueDate: doc.dueDate, productionPlanItemId: null,
-            operations: doc.operations!.map((o) => ({ routingOperationId: o.routingOperationId, seq: o.seq, plannedQty: doc.qty! })),
-          },
-          tenantId,
-        )
-        await prisma.excelImportRecord.update({ where: { id: claimId }, data: { status: "DONE", entityId: created?.id ?? null, entityNo: created?.orderNo ?? null } })
-        outcomes.push({ documentKey: doc.documentKey, status: "CREATED", orderNo: created?.orderNo })
-      } catch (e) {
-        await prisma.excelImportRecord.delete({ where: { id: claimId } }).catch(() => undefined)
-        outcomes.push({ documentKey: doc.documentKey, status: "FAILED", message: toUserMessage(e, "작업지시를 등록하지 못했습니다. 잠시 후 다시 시도해 주세요.") })
-      }
+      const run = await runImportDocument({
+        tenantId, kind: KIND, documentKey: doc.documentKey, contentHash: hashContent({ itemCode: doc.itemCode, qty: doc.qty, dueDate: doc.dueDate, bom: doc.requestedBomVersion ?? null, routing: doc.requestedRoutingCode ?? null }),
+        actor: { profileId: actor.profileId, name: actor.name }, strategy: "ATOMIC_AUDIT", auditEntityType: "WorkOrder",
+        execute: async (recordId) => {
+          const created = await createWorkOrder(
+            {
+              siteId: site.id, itemId: doc.itemId!, bomId: doc.bomId!, routingId: doc.routingId!, orderNo: "AUTO",
+              plannedQty: doc.qty!, status: "DRAFT", dueDate: doc.dueDate, productionPlanItemId: null,
+              operations: doc.operations!.map((o) => ({ routingOperationId: o.routingOperationId, seq: o.seq, plannedQty: doc.qty! })),
+            },
+            tenantId,
+            { importRecordId: recordId },
+          )
+          return { entityId: created?.id ?? null, entityNo: created?.orderNo ?? null }
+        },
+      })
+      if (run.status === "CREATED" || run.status === "RECOVERED") outcomes.push({ documentKey: doc.documentKey, status: "CREATED", orderNo: run.entityNo ?? undefined, message: run.status === "RECOVERED" ? run.message : undefined })
+      else if (run.status === "SKIPPED_DUPLICATE") outcomes.push({ documentKey: doc.documentKey, status: "SKIPPED_DUPLICATE", orderNo: run.entityNo ?? undefined, message: run.message })
+      else outcomes.push({ documentKey: doc.documentKey, status: "FAILED", message: run.message })
     }
     return actionOk({
       outcomes,

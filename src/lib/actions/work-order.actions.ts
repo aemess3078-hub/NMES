@@ -1,5 +1,6 @@
 "use server"
 
+import { markImportRecordDone } from "@/lib/excel/import-runner.server"
 import { prisma } from "@/lib/db/prisma"
 import { getTenantId, requireRole } from "@/lib/auth"
 import { generateManufacturingNoRuleAware } from "@/lib/lot-numbering/rule-aware"
@@ -936,7 +937,8 @@ async function validateProductionPlanItemForWorkOrder(
 
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 
-export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: string) {
+/** options.importRecordId: 엑셀 일괄 등록 전용 — 같은 트랜잭션에서 완료(DONE) 처리하고 감사로그에 연결 근거를 남긴다. */
+export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: string, options?: { importRecordId?: string }) {
   await requireResourcePermission("WORK_ORDER", "CREATE")
   const user = await requireRole("OPERATOR")
   if (tenantId !== user.tenantId) throw new Error("FORBIDDEN")
@@ -1006,6 +1008,9 @@ export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: stri
           select: { id: true },
         })
         createdWorkOrder = { id: workOrder.id, orderNo }
+        if (options?.importRecordId) {
+          await markImportRecordDone(tx, { importRecordId: options.importRecordId, tenantId, actorProfileId: user.profileId, kind: "WORK_ORDER", entityId: workOrder.id, entityNo: orderNo })
+        }
 
         await syncProductionPlanStatusForWorkOrder(tx, workOrder.id, tenantId)
         await recordAuditLog(tx, {
@@ -1020,6 +1025,7 @@ export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: stri
             itemId: headerFields.itemId,
             plannedQty: headerFields.plannedQty,
             productionPlanItemId: headerFields.productionPlanItemId,
+            ...(options?.importRecordId ? { importRecordId: options.importRecordId } : {}),
             operations: summarizeAuditItems(validatedOperations, ["routingOperationId", "equipmentId", "seq", "plannedQty"]),
           },
           menuName: "작업지시",

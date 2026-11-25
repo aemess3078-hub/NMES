@@ -1,5 +1,6 @@
 "use server"
 
+import { markImportRecordDone } from "@/lib/excel/import-runner.server"
 import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
 import { Prisma, SalesOrderStatus } from "@prisma/client"
@@ -149,7 +150,9 @@ export type CreateSalesOrderInput = {
 export async function createSalesOrder(
   tenantId: string,
   siteId: string,
-  data: CreateSalesOrderInput
+  data: CreateSalesOrderInput,
+  /** 엑셀 일괄 등록 전용: 선점 기록 ID. 같은 트랜잭션에서 완료(DONE) 처리하고 감사로그에 연결 근거를 남긴다. */
+  options?: { importRecordId?: string }
 ) {
   await requireResourcePermission("SALES_ORDER", "CREATE")
   const actor = await requireRole("OPERATOR")
@@ -195,9 +198,13 @@ export async function createSalesOrder(
           status: initialStatus,
           itemCount: data.items.length,
           items: summarizeAuditItems(data.items, ["itemId", "qty", "unitPrice"]),
+          ...(options?.importRecordId ? { importRecordId: options.importRecordId } : {}),
         },
         menuName: "수주관리",
       })
+      if (options?.importRecordId) {
+        await markImportRecordDone(tx, { importRecordId: options.importRecordId, tenantId, actorProfileId: actor.profileId, kind: "SALES_ORDER", entityId: created.id, entityNo: orderNo })
+      }
       return created
     })
   }, { fields: ["tenantId", "orderNo"], message: "수주번호 생성 중 중복이 반복되었습니다. 다시 시도해 주세요." })
