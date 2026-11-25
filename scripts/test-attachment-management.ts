@@ -200,7 +200,7 @@ assertTrue(routeSource.indexOf("assertAttachmentEntityOwnership") < routeSource.
   assertTrue(postBody.indexOf("requireAttachmentEntityPermission(entityType, \"CREATE\", actor)") < postBody.indexOf("validateAttachmentFile(file.name, file.size)"), "T16. 업로드 순서: CREATE 권한 후 파일 검증")
 }
 assertTrue(/ROLE_PERMISSION_DENIED_MESSAGE/.test(routeSource), "T16. 업로드 route가 RolePermission 정본 거부 메시지를 재사용")
-assertTrue(/message === "UNAUTHORIZED"[\s\S]*status: 401/.test(routeSource), "T16. 미로그인 업로드는 401로 분리")
+assertTrue(/(rawMessage|message) === "UNAUTHORIZED"[\s\S]*status: 401/.test(routeSource), "T16. 미로그인 업로드는 401로 분리")
 assertTrue(/ROLE_PERMISSION_DENIED_MESSAGE[\s\S]*status: 403/.test(routeSource), "T16. CREATE 권한 부족은 403으로 분리")
 assertTrue(/getAttachments\([\s\S]*hasResourcePermission\(snapshot, getRequiredAttachmentResource\(filter\.entityType\), "READ"\)/.test(actionsSource), "T17. entity별 목록은 READ 권한을 서버에서 확인")
 assertTrue(/entityType: \{ in: readableTypes \}/.test(actionsSource), "T17. 전체 첨부 목록은 READ 가능한 entityType만 서버에서 필터링")

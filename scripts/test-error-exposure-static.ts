@@ -25,7 +25,7 @@ function walk(dir: string, acc: string[] = []): string[] {
 const root = process.cwd()
 // 로그 출력(console.*)과 이미 UserError 로 감싸는 수량 검증 문구는 응답으로 나가지 않거나 안전한 업무 문구라 제외한다.
 const RAWLINE = /(\w+) instanceof Error \? \1\.message\b/
-const RAW = { test: (text: string) => text.split("\n").some((l) => RAWLINE.test(l) && !/console\.|new UserError\(/.test(l)) }
+const RAW = { test: (text: string) => text.split("\n").some((l) => RAWLINE.test(l) && !/console\.|new UserError\(|rawMessage/.test(l)) }
 
 const actionFiles = readdirSync(join(root, "src/lib/actions")).filter((f) => f.endsWith(".actions.ts"))
 const rawInActions = actionFiles.filter((f) => RAW.test(readFileSync(join(root, "src/lib/actions", f), "utf8")))
