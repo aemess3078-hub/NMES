@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/prisma"
 import { requireRole } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { assertLotQualityReleaseAllowed } from "./quality-release-gate.helpers"
+import { allocateFifo, type FifoCandidate } from "@/lib/shipment-fifo-allocation"
 import type { Prisma } from "@prisma/client"
 import { requireResourcePermission, requireResourceReadAccess } from "@/lib/auth/role-permissions"
 import {
@@ -562,10 +563,65 @@ export async function createShipment(
       }
     }
 
-    const balanceIdsToLock: string[] = []
+    // D-2: LOT 미관리 품목은 수량만 받고, 같은 창고의 적격 재고(일반 + LOT)에서 입고일 FIFO 로 배정한다. LOT 관리 품목은 그대로.
+    const lineItems: Array<{ salesOrderItemId: string; itemId: string; qty: number; lotId?: string | null }> = []
     for (const item of data.items) {
       const salesOrderItem = salesOrderItemById.get(item.salesOrderItemId)!
       if (salesOrderItem.item.isLotTracked) {
+        lineItems.push(item)
+        continue
+      }
+      const balances = await tx.inventoryBalance.findMany({
+        where: { tenantId, siteId: warehouse.siteId, warehouseId, itemId: item.itemId, qtyAvailable: { gt: 0 } },
+        select: { id: true, lotId: true, qtyAvailable: true, qtyOnHand: true, lot: { select: { id: true, lotNo: true, itemId: true, status: true, createdAt: true } } },
+      })
+      // 잔고를 먼저 잠근 뒤 예약·잔량을 읽는다(동시 출하·이동과 같은 잠금 순서)
+      await lockInventoryBalancesForUpdate(tx, balances.map((b) => b.id))
+      const eligible = balances.filter((b) => b.lotId === null || (b.lot && b.lot.itemId === item.itemId && b.lot.status === "ACTIVE"))
+      const reservedRows = await tx.shipmentItem.groupBy({
+        by: ["lotId"],
+        where: { itemId: item.itemId, shipmentOrder: { tenantId, siteId: warehouse.siteId, warehouseId, status: "PLANNED" } },
+        _sum: { qty: true },
+      })
+      const reservedByLot = new Map(reservedRows.map((r) => [r.lotId ?? "", Number(r._sum.qty ?? 0)]))
+      const lotIds = eligible.map((b) => b.lotId).filter((id): id is string => !!id)
+      const inboundRows = await tx.inventoryTransaction.groupBy({
+        by: ["lotId"],
+        where: { tenantId, itemId: item.itemId, txType: "RECEIPT", OR: [{ lotId: { in: lotIds } }, { lotId: null }] },
+        _min: { txAt: true },
+      })
+      const inboundByLot = new Map(inboundRows.map((r) => [r.lotId ?? "", r._min.txAt]))
+      const candidates: FifoCandidate[] = []
+      for (const b of eligible) {
+        if (b.lotId) {
+          try {
+            await assertLotQualityReleaseAllowed(tx, { tenantId, lotId: b.lotId })
+          } catch {
+            continue // 품질검사 미완료·보류·격리 LOT 는 기존 출하 제한대로 제외
+          }
+        }
+        const reserved = reservedByLot.get(b.lotId ?? "") ?? 0
+        candidates.push({
+          balanceId: b.id,
+          lotId: b.lotId,
+          lotNo: b.lot?.lotNo ?? null,
+          inboundAt: inboundByLot.get(b.lotId ?? "") ?? b.lot?.createdAt ?? null,
+          reservableQty: Math.min(calculateReservableQty(Number(b.qtyAvailable), reserved), Number(b.qtyOnHand)),
+        })
+      }
+      const result = allocateFifo(candidates, item.qty)
+      if (result.shortage > 0) {
+        throw new Error(`[${salesOrderItem.item.code}] 출하 가능한 재고가 부족합니다. 출하 가능 수량: ${result.availableQty.toLocaleString("ko-KR")}`)
+      }
+      for (const allocation of result.allocations) {
+        lineItems.push({ salesOrderItemId: item.salesOrderItemId, itemId: item.itemId, qty: allocation.qty, lotId: allocation.lotId })
+      }
+    }
+
+    const balanceIdsToLock: string[] = []
+    for (const item of lineItems) {
+      const salesOrderItem = salesOrderItemById.get(item.salesOrderItemId)!
+      if (salesOrderItem.item.isLotTracked || item.lotId) {
         if (!item.lotId) {
           throw new Error(`[${salesOrderItem.item.code}] LOT 관리 품목은 LOT를 선택해야 합니다.`)
         }
@@ -626,10 +682,10 @@ export async function createShipment(
       },
     })
 
-    for (const item of data.items) {
+    for (const item of lineItems) {
       const salesOrderItem = salesOrderItemById.get(item.salesOrderItemId)!
 
-      const isLotTracked = salesOrderItem.item.isLotTracked
+      const isLotTracked = salesOrderItem.item.isLotTracked || !!item.lotId
 
       if (isLotTracked) {
         if (!item.lotId) {
@@ -731,7 +787,7 @@ export async function createShipment(
         salesOrderId: data.salesOrderId,
         warehouseId,
         itemCount: data.items.length,
-        items: summarizeAuditItems(data.items, ["salesOrderItemId", "itemId", "lotId", "qty"]),
+        items: summarizeAuditItems(lineItems, ["salesOrderItemId", "itemId", "lotId", "qty"]),
       },
       menuName: "출하관리",
     })
