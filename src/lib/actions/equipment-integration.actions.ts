@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma } from "@/lib/db/prisma"
-import { generateAgentKey, hashAgentKey } from "@/lib/ncwatch/auth"
+import { generateAgentKey, hashAgentKey, keepLegacyKeyEnabled, legacyKeyPlaceholder } from "@/lib/ncwatch/auth"
 import {
   ConnectionProtocol,
   TagDataType,
@@ -234,6 +234,8 @@ export async function createGateway(
       description: data.description ?? null,
       status: "OFFLINE",
       apiKeyHash: hashAgentKey(apiKey),
+      // 롤백 보호 기간에는 구버전이 NULL 을 읽다 오류 나지 않도록 실제 키가 아닌 자리표시 값을 둔다.
+      ...(keepLegacyKeyEnabled() ? { apiKey: legacyKeyPlaceholder() } : {}),
     },
     select: { id: true },
   })

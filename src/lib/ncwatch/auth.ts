@@ -21,6 +21,21 @@ export function hashAgentKey(key: string): string {
   return createHash("sha256").update(key, "utf8").digest("hex")
 }
 
+/**
+ * 롤백 보호 모드(Phase 6). 환경변수 NCWATCH_KEEP_LEGACY_KEY=true 이면
+ *  - 레거시 키가 해시로 전환돼도 평문(apiKey)을 지우지 않는다 → 구버전 앱으로 롤백해도 기존 Agent 가 계속 인증된다.
+ *  - 신규 게이트웨이는 구버전의 NOT NULL 가정이 깨지지 않도록 비밀이 아닌 자리표시 값을 apiKey 에 둔다(실제 키가 아니므로 인증에는 쓸 수 없다).
+ * 기본(미설정)은 전환 즉시 평문 제거(현행). 롤백 가능 기간이 끝나면 모드를 끄고 `UPDATE "EdgeGateway" SET "apiKey" = NULL WHERE "apiKeyHash" IS NOT NULL` 로 마무리한다.
+ */
+export function keepLegacyKeyEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return /^(1|true|yes|on)$/i.test((env.NCWATCH_KEEP_LEGACY_KEY ?? "").trim())
+}
+
+/** 롤백 보호 모드에서 신규 게이트웨이의 apiKey 칸에 넣는 자리표시 값(null 이면 구버전이 읽다가 오류). 비밀·유추 가능 값이 아니다. */
+export function legacyKeyPlaceholder(): string {
+  return `hashed:${randomBytes(18).toString("base64url")}`
+}
+
 /** 신규 게이트웨이 인증키(원문). 발급 응답에서 한 번만 보여 준다. */
 export function generateAgentKey(): string {
   return `ncw_${randomBytes(32).toString("base64url")}`
@@ -34,7 +49,7 @@ const toContext = (g: { id: string; tenantId: string; siteId: string }): AgentAu
  *
  *  1) 해시로 조회한다. 있으면 인증 성공.
  *  2) 해시가 없을 때만 레거시 평문 키(apiKey)로 조회한다 — **해시가 이미 있는 게이트웨이는 평문 경로로 통과할 수 없다**(해시 보유 시 apiKey 는 NULL).
- *  3) 레거시 키로 성공하면 같은 키를 해시로 전환하고 평문을 지운다. 조건부 UPDATE(apiKeyHash IS NULL AND apiKey = 키)라서
+ *  3) 레거시 키로 성공하면 같은 키를 해시로 전환하고 평문을 지운다(NCWATCH_KEEP_LEGACY_KEY=true 인 롤백 보호 기간에는 평문을 남긴다). 조건부 UPDATE(apiKeyHash IS NULL AND apiKey = 키)라서
  *     동시에 여러 요청이 와도 한 번만 전환되고, 나머지는 해시 재조회로 같은 게이트웨이를 찾아 정상 인증된다(연결이 끊기지 않는다).
  *  4) 잘못된·누락된 키는 401. DB 연결·일시 조회 장애는 인증 실패로 바꾸지 않고 503 + Retry-After 로 구분한다.
  */
@@ -56,7 +71,10 @@ export async function authenticateAgent(request: NextRequest): Promise<AgentAuth
 
     // 해시 전환(한 번만 성공). 실패해도(동시 전환·유니크 충돌) 같은 키는 유효하므로 해시로 다시 찾아 인증한다.
     try {
-      await prisma.edgeGateway.updateMany({ where: { id: legacy.id, apiKey: key, apiKeyHash: null }, data: { apiKeyHash: hash, apiKey: null } })
+      await prisma.edgeGateway.updateMany({
+        where: { id: legacy.id, apiKey: key, apiKeyHash: null },
+        data: keepLegacyKeyEnabled() ? { apiKeyHash: hash } : { apiKeyHash: hash, apiKey: null },
+      })
     } catch {
       // 전환 실패는 인증 성공을 막지 않는다(다음 요청에서 다시 시도)
     }
