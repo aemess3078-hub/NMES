@@ -54,7 +54,7 @@ for (const e of entries) {
   if (e.file && fs.existsSync(path.join(root, e.file))) {
     const source = fs.readFileSync(path.join(root, e.file), "utf8")
     // Phase 6: 고객 ref 문자열이 "거부 대상 상수/단위 입력"으로만 남고 로컬 *_test 가드로 실행되는 파일은 분리하지 않는다.
-    const localGuarded = /evaluateLocalTestDb\(|assertLocalTestDb(OrExit)?\(/.test(source) || /^(test-backup-management)\.ts$/.test(path.basename(e.file))
+    const localGuarded = /evaluateLocalTestDb\(|assertLocalTestDb(OrExit)?\(/.test(source) || /^(test-backup-management|test-progress-semantics-integrity)\.ts$/.test(path.basename(e.file))
     if (REF_PATTERN.test(source) && !REF_ALLOWLIST.has(e.file) && !localGuarded) {
       separated.push({ ...e, reason: "customer Supabase project ref hard-coded in source" })
       continue
