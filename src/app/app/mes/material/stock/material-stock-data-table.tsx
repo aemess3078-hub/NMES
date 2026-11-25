@@ -1,19 +1,18 @@
 "use client"
 
-import { Button } from "@/components/ui/button"
 import { downloadInventoryExcel } from "../../inventory/inventory-excel-download"
 import { useMemo, useState } from "react"
-import { Search, AlertTriangle } from "lucide-react"
+import { AlertTriangle } from "lucide-react"
 import { DataTable } from "@/components/common/data-table"
 import { getGroupedColumns } from "./columns"
 import type { GroupedMaterialStock } from "@/lib/actions/inventory.actions"
-import { Input } from "@/components/ui/input"
-import { Checkbox } from "@/components/ui/checkbox"
+import { exportStockResult } from "@/lib/actions/inventory-stock-search.actions"
+import type { StockPageResult } from "@/lib/inventory/stock-query.server"
+import { StockPager, StockSearchToolbar, StockTotalsNote, type StockFilterState } from "../../inventory/stock-search-toolbar"
 import { useUserRole } from "@/lib/contexts/user-role-context"
 import { StockAdjustmentDialog } from "../../inventory/stock-adjustment-dialog"
 import { StockTransferDialog } from "../../inventory/stock-transfer-dialog"
 import { formatQuantity } from "@/lib/utils"
-import { applyZeroStockPolicyToGroup } from "@/lib/stock-zero-policy"
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "-"
@@ -173,131 +172,88 @@ function LotDetailContent({ item }: { item: GroupedMaterialStock }) {
   )
 }
 
-// ── 메인 테이블 컴포넌트 ──────────────────────────────────────────────────────
+// ── 메인 테이블 컴포넌트 ──────────────────────────────────────────────────
+// 검색·필터·정렬·페이지는 서버가 처리한다(URL 쿼리). 요약 카드는 "조회 조건에 맞는 전체" 기준이고, 페이지 소계는 따로 표시한다.
 
 interface MaterialStockDataTableProps {
-  data: GroupedMaterialStock[]
+  result: StockPageResult
+  state: StockFilterState
 }
 
-export function MaterialStockDataTable({ data }: MaterialStockDataTableProps) {
-  const columns = getGroupedColumns()
-  const [keyword, setKeyword] = useState("")
-  const [includeZero, setIncludeZero] = useState(false)
+const MATERIAL_TYPE_OPTIONS = [
+  { label: "원자재", value: "RAW_MATERIAL" },
+  { label: "소모품", value: "CONSUMABLE" },
+  { label: "반제품", value: "SEMI_FINISHED" },
+]
 
-  // 재고 0 정책: 현재고 0인 LOT·창고 행은 기본 숨김, 합계/LOT 개수는 보이는 행 기준으로 재계산
-  const visibleData = useMemo(() => {
-    const result: GroupedMaterialStock[] = []
-    for (const group of data) {
-      const applied = applyZeroStockPolicyToGroup(group, group.lotBalances, includeZero)
-      if (!applied) continue
-      result.push({ ...applied.group, lotBalances: applied.rows })
+export function MaterialStockDataTable({ result, state }: MaterialStockDataTableProps) {
+  const columns = useMemo(() => getGroupedColumns().map((c) => ({ ...c, enableSorting: false })), [])
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const data = useMemo<GroupedMaterialStock[]>(() => result.groups.map((g) => ({ ...g, lotBalances: g.balances })), [result.groups])
+  const { totals } = result
+
+  async function handleExport() {
+    setExporting(true)
+    setExportError(null)
+    try {
+      const response = await exportStockResult({ scope: "MATERIAL", q: state.q, includeZero: state.includeZero, itemTypes: state.itemTypes, sort: state.sort as never, dir: state.dir })
+      if (!response.success) return setExportError(response.error)
+      await downloadInventoryExcel(
+        response.data.groups.map((g) => ({ itemCode: g.itemCode, itemName: g.itemName, itemType: g.itemType, itemSpec: g.itemSpec, uom: g.uom, balances: g.balances })),
+        [
+          ["내려받은 범위", "조회 조건에 맞는 전체 결과 (현재 페이지만이 아님)"],
+          ["검색어", state.q || "(없음)"],
+          ["품목유형", state.itemTypes.length ? state.itemTypes.map((t) => MATERIAL_TYPE_OPTIONS.find((o) => o.value === t)?.label ?? t).join(", ") : "전체"],
+          ["재고 0 포함", state.includeZero ? "포함" : "제외"],
+          ["품목 수", String(response.data.groupsCount)],
+        ],
+      )
+    } finally {
+      setExporting(false)
     }
-    return result
-  }, [data, includeZero])
-
-  const filteredData = useMemo(() => {
-    const kw = keyword.trim().toLowerCase()
-    if (kw.length === 0) return visibleData
-    return visibleData.filter((group) => {
-      const hay = [
-        group.itemCode,
-        group.itemName,
-        group.itemSpec ?? "",
-        ...group.lotBalances.map((b) => b.lotNo ?? ""),
-        ...group.lotBalances.map((b) => b.warehouseName),
-      ].join(" ").toLowerCase()
-      return hay.includes(kw)
-    })
-  }, [visibleData, keyword])
-
-  const totalItems = filteredData.length
-  const totalLines = filteredData.reduce((s, g) => s + g.lotBalances.length, 0)
-  const lotCount = filteredData.reduce((s, g) => s + g.lotCount, 0)
-  const totalOnHand = filteredData.reduce((s, g) => s + g.totalQtyOnHand, 0)
-  const totalAvailable = filteredData.reduce((s, g) => s + g.totalQtyAvailable, 0)
-  const unlottedBalances = filteredData.flatMap((g) =>
-    g.isLotTracked ? g.lotBalances.filter((b) => !b.lotId && b.qtyOnHand > 0) : [],
-  )
-  const unlottedLines = unlottedBalances.length
-  const unlottedOnHand = unlottedBalances.reduce((s, b) => s + b.qtyOnHand, 0)
-
-  const filterableColumns = [
-    {
-      id: "itemType" as keyof GroupedMaterialStock,
-      title: "품목유형",
-      options: [
-        { label: "원자재", value: "RAW_MATERIAL" },
-        { label: "소모품", value: "CONSUMABLE" },
-        { label: "반제품", value: "SEMI_FINISHED" },
-      ],
-    },
-  ]
+  }
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
-        <SummaryCard label="원자재 품목" value={formatQuantity(totalItems)} suffix="종" />
-        <SummaryCard label="재고 라인" value={formatQuantity(totalLines)} suffix="건" />
-        <SummaryCard label="관리 LOT" value={formatQuantity(lotCount)} suffix="개" />
-        <SummaryCard label="총 현재고" value={formatQuantity(totalOnHand)} />
-        <SummaryCard label="총 가용재고" value={formatQuantity(totalAvailable)} accent />
+        <SummaryCard label="원자재 품목" value={formatQuantity(totals.items)} suffix="종" />
+        <SummaryCard label="재고 라인" value={formatQuantity(totals.lines)} suffix="건" />
+        <SummaryCard label="관리 LOT" value={formatQuantity(totals.lots)} suffix="개" />
+        <SummaryCard label="총 현재고" value={formatQuantity(totals.onHand)} />
+        <SummaryCard label="총 가용재고" value={formatQuantity(totals.available)} accent />
         <SummaryCard
           label="LOT 미지정 데드재고"
-          value={formatQuantity(unlottedOnHand)}
-          suffix={`/ ${formatQuantity(unlottedLines)}건`}
+          value={formatQuantity(totals.unlottedOnHand)}
+          suffix={`/ ${formatQuantity(totals.unlottedLines)}건`}
           description="LOT 관리 품목 중 LOT 없이 남아 있어 출고/출하 대상에서 제외되는 재고"
           warn
         />
       </div>
 
-      {/* 툴바 */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="품목명 / 규격 / LOT 번호 / 창고 검색"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            className="h-9 w-[320px] pl-9 text-[14px]"
-          />
-        </div>
-        <label className="flex items-center gap-2 text-[14px] text-muted-foreground">
-          <Checkbox
-            checked={includeZero}
-            onCheckedChange={(checked) => setIncludeZero(checked === true)}
-          />
-          재고 0 포함
-        </label>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 text-[14px]"
-          onClick={() =>
-            downloadInventoryExcel(
-              filteredData.map((g) => ({ itemCode: g.itemCode, itemName: g.itemName, itemType: g.itemType, itemSpec: g.itemSpec, uom: g.uom, balances: g.lotBalances })),
-              [
-                ["내려받은 범위", "현재 화면의 조회 결과 전체 (페이지 구분 없음)"],
-                ["검색어", keyword.trim() || "(없음)"],
-                ["재고 0 포함", includeZero ? "포함" : "제외"],
-              ],
-            )
-          }
-        >
-          엑셀 다운로드
-        </Button>
-        <span className="text-[13px] text-muted-foreground">
-          품목 행을 클릭하면 바로 아래에 재고 상세가 펼쳐집니다.
-        </span>
-      </div>
+      <StockSearchToolbar
+        state={state}
+        sites={[]}
+        warehouses={[]}
+        itemTypeOptions={MATERIAL_TYPE_OPTIONS}
+        placeholder="품목명 / 규격 / LOT 번호 / 창고 검색"
+        onExport={handleExport}
+        exporting={exporting}
+        showSiteWarehouse={false}
+      />
+      {exportError && <p className="text-[14px] text-red-600" role="alert">{exportError}</p>}
+      <StockTotalsNote query={result.query} total={result.total} totals={result.totals} pageTotals={result.pageTotals} uomNote="요약 카드도 같은 기준" />
+      <p className="text-[13px] text-muted-foreground">품목 행을 클릭하면 바로 아래에 재고 상세가 펼쳐집니다.</p>
 
       {/* 품목 그룹화 테이블 — 행 클릭 시 inline 펼침 */}
       <DataTable
         columns={columns}
-        data={filteredData}
-        filterableColumns={filterableColumns}
+        data={data}
+        pageSize={100}
         expandOnRowClick
         renderExpandedRow={(row) => <LotDetailContent item={row} />}
       />
+      <StockPager state={state} page={result.page} totalPages={result.totalPages} />
     </div>
   )
 }

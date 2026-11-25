@@ -1,25 +1,18 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Search, AlertTriangle } from "lucide-react"
+import { AlertTriangle } from "lucide-react"
 import { DataTable } from "@/components/common/data-table"
 import { getGroupedInventoryColumns } from "./columns"
 import type { GroupedInventoryStock } from "@/lib/actions/inventory.actions"
-import { Input } from "@/components/ui/input"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Button } from "@/components/ui/button"
+import { exportStockResult } from "@/lib/actions/inventory-stock-search.actions"
+import type { StockPageResult } from "@/lib/inventory/stock-query.server"
+import { StockPager, StockSearchToolbar, StockTotalsNote, type StockFilterState } from "./stock-search-toolbar"
 import { downloadInventoryExcel } from "./inventory-excel-download"
 import { useUserRole } from "@/lib/contexts/user-role-context"
 import { StockAdjustmentDialog } from "./stock-adjustment-dialog"
 import { StockTransferDialog } from "./stock-transfer-dialog"
 import { formatQuantity } from "@/lib/utils"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 
 interface Site {
   id: string
@@ -186,194 +179,76 @@ function InventoryDetailContent({ item }: { item: GroupedInventoryStock }) {
   )
 }
 
-// ── 메인 테이블 컴포넌트 ──────────────────────────────────────────────────────
+// ── 메인 테이블 컴포넌트 ──────────────────────────────────────────────────
+// 검색·필터·정렬·페이지는 서버가 처리한다(URL 쿼리). 이 컴포넌트는 서버가 내려준 한 페이지를 보여 주고 조건 변경을 URL 에 반영한다.
 
 interface InventoryDataTableProps {
-  data: GroupedInventoryStock[]
+  result: StockPageResult
+  state: StockFilterState
   sites: Site[]
+  warehouses: Array<{ id: string; name: string; siteId: string }>
 }
 
-export function InventoryDataTable({ data, sites }: InventoryDataTableProps) {
-  const columns = getGroupedInventoryColumns()
-  const [selectedSiteId, setSelectedSiteId] = useState<string>("all")
-  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>("all")
-  const [keyword, setKeyword] = useState("")
-  const [includeZero, setIncludeZero] = useState(false)
+const ITEM_TYPE_OPTIONS = [
+  { label: "원자재", value: "RAW_MATERIAL" },
+  { label: "반제품", value: "SEMI_FINISHED" },
+  { label: "완제품", value: "FINISHED" },
+  { label: "소모품", value: "CONSUMABLE" },
+]
 
-  // 선택된 사이트 기준으로 창고 목록 생성
-  const warehouseOptions = useMemo(() => {
-    const seen = new Map<string, string>()
-    for (const group of data) {
-      for (const b of group.balances) {
-        if (selectedSiteId === "all" || b.siteId === selectedSiteId) {
-          seen.set(b.warehouseId, b.warehouseName)
-        }
-      }
-    }
-    return Array.from(seen.entries())
-      .map(([id, name]) => ({ id, name }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-  }, [data, selectedSiteId])
+export function InventoryDataTable({ result, state, sites, warehouses }: InventoryDataTableProps) {
+  const columns = useMemo(() => getGroupedInventoryColumns().map((c) => ({ ...c, enableSorting: false })), [])
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
 
-  // 사이트/창고 필터 적용 + 잔액 재계산 + 키워드 필터
-  const filteredData = useMemo<GroupedInventoryStock[]>(() => {
-    const kw = keyword.trim().toLowerCase()
-    const result: GroupedInventoryStock[] = []
-
-    for (const group of data) {
-      const filteredBalances = group.balances.filter((b) => {
-        if (selectedSiteId !== "all" && b.siteId !== selectedSiteId) return false
-        if (selectedWarehouseId !== "all" && b.warehouseId !== selectedWarehouseId) return false
-        // 재고 0 정책: 현재고 0인 LOT·창고 행은 기본 숨김
-        if (!includeZero && b.qtyOnHand === 0) return false
-        return true
+  async function handleExport() {
+    setExporting(true)
+    setExportError(null)
+    try {
+      const response = await exportStockResult({
+        scope: "ALL", q: state.q, siteId: state.siteId, warehouseId: state.warehouseId, includeZero: state.includeZero, itemTypes: state.itemTypes, sort: state.sort as never, dir: state.dir,
       })
-
-      if (filteredBalances.length === 0) continue
-
-      const totalQtyOnHand = filteredBalances.reduce((s, b) => s + b.qtyOnHand, 0)
-      const totalQtyAvailable = filteredBalances.reduce((s, b) => s + b.qtyAvailable, 0)
-      const totalQtyHold = filteredBalances.reduce((s, b) => s + b.qtyHold, 0)
-      const hasUnlottedStock =
-        group.isLotTracked && filteredBalances.some((b) => !b.lotId && b.qtyOnHand > 0)
-      const lotIdSet = new Set(
-        filteredBalances.filter((b) => b.lotId).map((b) => b.lotId!),
+      if (!response.success) return setExportError(response.error)
+      await downloadInventoryExcel(
+        response.data.groups.map((g) => ({ itemCode: g.itemCode, itemName: g.itemName, itemType: g.itemType, itemSpec: g.itemSpec, uom: g.uom, balances: g.balances })),
+        [
+          ["내려받은 범위", "조회 조건에 맞는 전체 결과 (현재 페이지만이 아님)"],
+          ["검색어", state.q || "(없음)"],
+          ["사업장", state.siteId === "all" || !state.siteId ? "전체" : (sites.find((x) => x.id === state.siteId)?.name ?? state.siteId)],
+          ["창고", state.warehouseId === "all" || !state.warehouseId ? "전체" : (warehouses.find((x) => x.id === state.warehouseId)?.name ?? state.warehouseId)],
+          ["품목유형", state.itemTypes.length ? state.itemTypes.map((t) => ITEM_TYPE_OPTIONS.find((o) => o.value === t)?.label ?? t).join(", ") : "전체"],
+          ["재고 0 포함", state.includeZero ? "포함" : "제외"],
+          ["품목 수", String(response.data.groupsCount)],
+        ],
       )
-      const warehouseIdSet = new Set(filteredBalances.map((b) => b.warehouseId))
-
-      const filteredGroup: GroupedInventoryStock = {
-        ...group,
-        balances: filteredBalances,
-        totalQtyOnHand,
-        totalQtyAvailable,
-        totalQtyHold,
-        hasUnlottedStock,
-        lotCount: lotIdSet.size,
-        warehouseCount: warehouseIdSet.size,
-      }
-
-      if (kw.length > 0) {
-        const hay = [
-          filteredGroup.itemCode,
-          filteredGroup.itemName,
-          filteredGroup.itemSpec ?? "",
-          ...filteredGroup.balances.map((b) => b.lotNo ?? ""),
-          ...filteredGroup.balances.map((b) => b.warehouseName),
-        ]
-          .join(" ")
-          .toLowerCase()
-        if (!hay.includes(kw)) continue
-      }
-
-      result.push(filteredGroup)
+    } finally {
+      setExporting(false)
     }
-
-    return result
-  }, [data, selectedSiteId, selectedWarehouseId, keyword, includeZero])
-
-  const filterableColumns = [
-    {
-      id: "itemType" as keyof GroupedInventoryStock,
-      title: "품목유형",
-      options: [
-        { label: "원자재", value: "RAW_MATERIAL" },
-        { label: "반제품", value: "SEMI_FINISHED" },
-        { label: "완제품", value: "FINISHED" },
-        { label: "소모품", value: "CONSUMABLE" },
-      ],
-    },
-  ]
-
-  function handleSiteChange(value: string) {
-    setSelectedSiteId(value)
-    setSelectedWarehouseId("all")
   }
 
   return (
     <div className="space-y-4">
-      {/* 필터 툴바 */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-[14px] text-muted-foreground">사이트</span>
-          <Select value={selectedSiteId} onValueChange={handleSiteChange}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="전체" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">전체</SelectItem>
-              {sites.map((site) => (
-                <SelectItem key={site.id} value={site.id}>
-                  {site.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-[14px] text-muted-foreground">창고</span>
-          <Select value={selectedWarehouseId} onValueChange={setSelectedWarehouseId}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="전체" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">전체</SelectItem>
-              {warehouseOptions.map((wh) => (
-                <SelectItem key={wh.id} value={wh.id}>
-                  {wh.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="품목코드 / 품목명 검색"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            className="h-9 w-[260px] pl-9 text-[14px]"
-          />
-        </div>
-
-        <label className="flex items-center gap-2 text-[14px] text-muted-foreground">
-          <Checkbox
-            checked={includeZero}
-            onCheckedChange={(checked) => setIncludeZero(checked === true)}
-          />
-          재고 0 포함
-        </label>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 text-[14px]"
-          onClick={() =>
-            downloadInventoryExcel(
-              filteredData.map((g) => ({ itemCode: g.itemCode, itemName: g.itemName, itemType: g.itemType, itemSpec: g.itemSpec, uom: g.uom, balances: g.balances })),
-              [
-                ["내려받은 범위", "현재 화면의 조회 결과 전체 (페이지 구분 없음)"],
-                ["검색어", keyword.trim() || "(없음)"],
-                ["사업장", selectedSiteId === "all" ? "전체" : (sites.find((x) => x.id === selectedSiteId)?.name ?? selectedSiteId)],
-                ["창고", selectedWarehouseId === "all" ? "전체" : (warehouseOptions.find((x) => x.id === selectedWarehouseId)?.name ?? selectedWarehouseId)],
-                ["재고 0 포함", includeZero ? "포함" : "제외"],
-              ],
-            )
-          }
-        >
-          엑셀 다운로드
-        </Button>
-      </div>
+      <StockSearchToolbar
+        state={state}
+        sites={sites}
+        warehouses={warehouses}
+        itemTypeOptions={ITEM_TYPE_OPTIONS}
+        placeholder="품목코드 / 품목명 / 규격 / LOT / 창고 검색"
+        onExport={handleExport}
+        exporting={exporting}
+      />
+      {exportError && <p className="text-[14px] text-red-600" role="alert">{exportError}</p>}
+      <StockTotalsNote query={result.query} total={result.total} totals={result.totals} pageTotals={result.pageTotals} uomNote="품목마다 단위가 다를 수 있습니다" />
 
       {/* 품목 그룹 테이블 — 행 클릭 시 inline 펼침 */}
       <DataTable
         columns={columns}
-        data={filteredData}
-        filterableColumns={filterableColumns}
+        data={result.groups as GroupedInventoryStock[]}
+        pageSize={100}
         expandOnRowClick
         renderExpandedRow={(row) => <InventoryDetailContent item={row} />}
       />
+      <StockPager state={state} page={result.page} totalPages={result.totalPages} />
     </div>
   )
 }

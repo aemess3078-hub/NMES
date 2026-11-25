@@ -1,15 +1,17 @@
 import { getCurrentUser, getTenantId } from "@/lib/auth"
 import { canAccessFullUserManagement } from "@/lib/developer"
 import { isFeatureEnabled } from "@/lib/services/feature.service"
-import { getGroupedInventoryBalances, getSitesForInventory } from "@/lib/actions/inventory.actions"
+import { getStockFilters, getStockPage } from "@/lib/actions/inventory-stock-search.actions"
+import { parseStockSearchParams } from "@/lib/inventory/stock-search-params"
 import Link from "next/link"
 import { InventoryDataTable } from "./inventory-data-table"
 import { OpeningStockImportButton } from "./opening-stock-import-button"
 
 export const dynamic = "force-dynamic"
 
-export default async function InventoryPage() {
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const tenantId = await getTenantId()
+  const state = parseStockSearchParams(await searchParams)
   const enabled = await isFeatureEnabled(tenantId, "INVENTORY")
 
   if (!enabled) {
@@ -22,9 +24,9 @@ export default async function InventoryPage() {
 
   const currentUser = await getCurrentUser()
   const canImportOpeningStock = canAccessFullUserManagement(currentUser)
-  const [groups, sites] = await Promise.all([
-    getGroupedInventoryBalances(),
-    getSitesForInventory(),
+  const [result, filters] = await Promise.all([
+    getStockPage({ scope: "ALL", q: state.q, siteId: state.siteId, warehouseId: state.warehouseId, includeZero: state.includeZero, itemTypes: state.itemTypes, page: state.page, sort: state.sort, dir: state.dir }),
+    getStockFilters(),
   ])
 
   return (
@@ -48,7 +50,7 @@ export default async function InventoryPage() {
           </Link>
         </div>
       </div>
-      <InventoryDataTable data={groups} sites={sites} />
+      <InventoryDataTable result={result} state={{ ...state, page: result.page }} sites={filters.sites} warehouses={filters.warehouses} />
     </div>
   )
 }

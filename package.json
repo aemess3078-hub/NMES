@@ -85,6 +85,7 @@
     "test:outsourcing-excel-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-outsourcing-excel-db.ts",
     "test:material-excel-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-material-excel-db.ts",
     "test:opening-stock-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-opening-stock-db.ts",
+    "test:stock-search-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-stock-search-db.ts",
     "test:excel-import-recovery-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-excel-import-recovery-db.ts",
     "test:excel-safe-export": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-excel-safe-export.ts",
     "test:excel-import-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-excel-import-db.ts",

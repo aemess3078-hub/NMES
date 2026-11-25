@@ -1,10 +1,12 @@
-import { getGroupedMaterialInventoryBalances } from "@/lib/actions/inventory.actions"
+import { getStockPage } from "@/lib/actions/inventory-stock-search.actions"
+import { parseStockSearchParams } from "@/lib/inventory/stock-search-params"
 import { MaterialStockDataTable } from "./material-stock-data-table"
 
 export const dynamic = "force-dynamic"
 
-export default async function MaterialStockPage() {
-  const groups = await getGroupedMaterialInventoryBalances()
+export default async function MaterialStockPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const state = parseStockSearchParams(await searchParams)
+  const result = await getStockPage({ scope: "MATERIAL", q: state.q, includeZero: state.includeZero, itemTypes: state.itemTypes, page: state.page, sort: state.sort, dir: state.dir })
 
   return (
     <div className="space-y-6 p-6">
@@ -18,7 +20,7 @@ export default async function MaterialStockPage() {
         </p>
       </div>
 
-      <MaterialStockDataTable data={groups} />
+      <MaterialStockDataTable result={result} state={{ ...state, page: result.page }} />
     </div>
   )
 }
