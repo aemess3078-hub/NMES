@@ -95,10 +95,11 @@ const expectedTypes = [
   "DEFECT_CORRECTIVE_ACTION",
   "DEFECT_RECURRENCE_PREVENTION",
   "EQUIPMENT_REPAIR_REQUEST",
+  "INSTRUMENT_CALIBRATION",
 ] as const
 
 // ─── T1~T3: entityType allow-list / labels / permission mapping ─────────────
-assertEqual([...ATTACHMENT_ENTITY_TYPES], [...expectedTypes], "T1. 지원 entityType은 F20 범위의 6개로 제한")
+assertEqual([...ATTACHMENT_ENTITY_TYPES], [...expectedTypes], "T1. 지원 entityType은 F20 6개 + 계측기 교정성적서(Phase 6)로 제한")
 for (const type of expectedTypes) {
   assertTrue(isValidAttachmentEntityType(type), `T1. ${type} entityType 허용`)
   assertTrue(Boolean(ATTACHMENT_ENTITY_TYPE_LABEL[type]), `T2. ${type} 한글 라벨 존재`)

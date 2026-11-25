@@ -111,6 +111,12 @@ export async function assertAttachmentEntityOwnership(
     if (!row) throw new Error("연결 대상(설비수리요청)을 찾을 수 없습니다.")
     return
   }
+  if (entityType === "INSTRUMENT_CALIBRATION") {
+    const row = await prisma.instrumentCalibration.findFirst({ where: { id: entityId, tenantId }, select: { id: true, status: true } })
+    if (!row) throw new Error("연결 대상(계측기 교정)을 찾을 수 없습니다.")
+    if (row.status === "CANCELLED") throw new Error("취소된 교정에는 성적서를 첨부할 수 없습니다.")
+    return
+  }
   throw new Error("지원하지 않는 업무유형입니다.")
 }
 
@@ -132,6 +138,7 @@ async function buildEntityLabelMap(
   const correctiveIds = idsOf("DEFECT_CORRECTIVE_ACTION")
   const preventionIds = idsOf("DEFECT_RECURRENCE_PREVENTION")
   const repairIds = idsOf("EQUIPMENT_REPAIR_REQUEST")
+  const calibrationIds = idsOf("INSTRUMENT_CALIBRATION")
 
   const workOrderSelect = { orderNo: true, item: { select: { code: true, name: true } } } as const
   const inspectionWorkOrderSelect = {
@@ -198,6 +205,16 @@ async function buildEntityLabelMap(
   for (const row of repairs) {
     map.set(row.id, `[${row.requestNo}] ${row.equipment.code}/${row.equipment.name} · ${row.title}`)
   }
+  if (calibrationIds.length) {
+    const calibrations = await prisma.instrumentCalibration.findMany({
+      where: { id: { in: calibrationIds }, tenantId },
+      select: { id: true, calibratedOn: true, scheduledOn: true, instrument: { select: { assetNo: true, name: true } } },
+    })
+    for (const row of calibrations) {
+      const day = (row.calibratedOn ?? row.scheduledOn)?.toISOString().slice(0, 10) ?? "-"
+      map.set(row.id, `[${row.instrument.assetNo}] ${row.instrument.name} · ${day}`)
+    }
+  }
   return map
 }
 
@@ -252,6 +269,13 @@ export async function assertAttachmentDeleteAllowed(entityType: AttachmentEntity
     const prevention = await prisma.defectRecurrencePrevention.findFirst({ where: { id: entityId, tenantId }, select: { status: true } })
     if (!prevention) throw new Error("연결 대상(재발방지관리)을 찾을 수 없습니다.")
     if (prevention.status === "COMPLETED") throw new Error("완료된 재발방지관리 첨부파일은 삭제할 수 없습니다.")
+    return
+  }
+
+  if (entityType === "INSTRUMENT_CALIBRATION") {
+    const calibration = await prisma.instrumentCalibration.findFirst({ where: { id: entityId, tenantId }, select: { status: true } })
+    if (!calibration) throw new Error("연결 대상(계측기 교정)을 찾을 수 없습니다.")
+    if (calibration.status === "COMPLETED") throw new Error("완료된 교정의 성적서 첨부파일은 삭제할 수 없습니다.")
     return
   }
 

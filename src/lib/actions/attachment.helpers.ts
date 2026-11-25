@@ -15,6 +15,8 @@ export const ATTACHMENT_ENTITY_TYPES = [
   "DEFECT_CORRECTIVE_ACTION",
   "DEFECT_RECURRENCE_PREVENTION",
   "EQUIPMENT_REPAIR_REQUEST",
+  // Phase 6: 계측기 교정성적서 — 교정 기록(InstrumentCalibration)에 연결한다.
+  "INSTRUMENT_CALIBRATION",
 ] as const
 export type AttachmentEntityType = (typeof ATTACHMENT_ENTITY_TYPES)[number]
 
@@ -25,6 +27,7 @@ export const ATTACHMENT_ENTITY_TYPE_LABEL: Record<AttachmentEntityType, string> 
   DEFECT_CORRECTIVE_ACTION: "조치관리",
   DEFECT_RECURRENCE_PREVENTION: "재발방지관리",
   EQUIPMENT_REPAIR_REQUEST: "설비수리요청",
+  INSTRUMENT_CALIBRATION: "계측기 교정성적서",
 }
 
 export const ATTACHMENT_PERMISSION_RESOURCE: Record<AttachmentEntityType, string> = {
@@ -34,6 +37,7 @@ export const ATTACHMENT_PERMISSION_RESOURCE: Record<AttachmentEntityType, string
   DEFECT_CORRECTIVE_ACTION: "DEFECT_MANAGEMENT",
   DEFECT_RECURRENCE_PREVENTION: "DEFECT_MANAGEMENT",
   EQUIPMENT_REPAIR_REQUEST: "EQUIPMENT_REPAIR",
+  INSTRUMENT_CALIBRATION: "INSTRUMENT_CALIBRATION",
 }
 
 export function isValidAttachmentEntityType(value: string): value is AttachmentEntityType {

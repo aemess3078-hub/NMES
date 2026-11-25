@@ -1,5 +1,6 @@
 "use client"
 
+import { AttachmentSection } from "@/components/common/attachments/attachment-section"
 import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { FileSpreadsheet, Plus, Search } from "lucide-react"
@@ -200,6 +201,7 @@ export function InstrumentClient({ initialRows, role }: { initialRows: Instrumen
 
 function DetailDialog({ detail, canWrite, onClose, onEdit, reload }: { detail: InstrumentDetail | null; canWrite: boolean; onClose: () => void; onEdit: (d: InstrumentDetail) => void; reload: (id: string) => Promise<void> }) {
   const [sched, setSched] = useState("")
+  const [certOpenId, setCertOpenId] = useState<string | null>(null)
   const [res, setRes] = useState({ calibratedOn: "", result: "PASS", agency: "", certificateNo: "", performedBy: "", nextDueOn: "", note: "", calibrationId: "" })
   const [reason, setReason] = useState("")
   const [err, setErr] = useState<string | null>(null)
@@ -256,9 +258,18 @@ function DetailDialog({ detail, canWrite, onClose, onEdit, reload }: { detail: I
               {detail.calibrations.length === 0 && <tr><td colSpan={8} className="py-3 text-center text-muted-foreground">교정 이력이 없습니다.</td></tr>}
               {detail.calibrations.map((c) => (
                 <tr key={c.id} className="border-b last:border-0"><td className="py-1">{CAL_STATUS_LABEL[c.status]}</td><td>{c.scheduledOn ?? "-"}</td><td>{c.calibratedOn ?? "-"}</td><td>{c.result ? RESULT_LABEL[c.result] : "-"}</td><td>{c.agency ?? "-"}</td><td>{c.certificateNo ?? "-"}</td><td>{c.nextDueOn ?? "-"}</td>
-                  <td>{canWrite && c.status === "SCHEDULED" && <Button size="sm" variant="ghost" onClick={() => { const why = window.prompt("취소 사유"); if (why) run(() => cancelScheduledCalibration(c.id, why)) }}>취소</Button>}</td></tr>
+                  <td className="whitespace-nowrap">
+                    {c.status !== "CANCELLED" && <Button size="sm" variant="ghost" onClick={() => setCertOpenId(certOpenId === c.id ? null : c.id)}>{certOpenId === c.id ? "성적서 닫기" : "성적서 파일"}</Button>}
+                    {canWrite && c.status === "SCHEDULED" && <Button size="sm" variant="ghost" onClick={() => { const why = window.prompt("취소 사유"); if (why) run(() => cancelScheduledCalibration(c.id, why)) }}>취소</Button>}
+                  </td></tr>
               ))}
             </tbody></table>
+          {certOpenId && (
+            <div className="mt-3 rounded-lg border p-3">
+              <p className="mb-2 text-[14px] font-medium">교정성적서 파일</p>
+              <AttachmentSection entityType="INSTRUMENT_CALIBRATION" entityId={certOpenId} />
+            </div>
+          )}
         </div>
 
         {canWrite && detail.status !== "DISPOSED" && (
