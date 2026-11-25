@@ -1,5 +1,6 @@
 "use client"
 
+import { SalesOrderImportButton } from "./sales-order-import-button"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Plus } from "lucide-react"
@@ -115,7 +116,8 @@ export function SalesOrderDataTable({
 
         <TabsContent value="orders" className="mt-4 space-y-4">
           {canMutate && (
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <SalesOrderImportButton />
               <Button
                 onClick={() => {
                   setEditingOrder(null)

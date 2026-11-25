@@ -7,6 +7,8 @@ import { getGroupedInventoryColumns } from "./columns"
 import type { GroupedInventoryStock } from "@/lib/actions/inventory.actions"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Button } from "@/components/ui/button"
+import { downloadInventoryExcel } from "./inventory-excel-download"
 import { useUserRole } from "@/lib/contexts/user-role-context"
 import { StockAdjustmentDialog } from "./stock-adjustment-dialog"
 import { StockTransferDialog } from "./stock-transfer-dialog"
@@ -342,6 +344,26 @@ export function InventoryDataTable({ data, sites }: InventoryDataTableProps) {
           />
           재고 0 포함
         </label>
+
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 text-[14px]"
+          onClick={() =>
+            downloadInventoryExcel(
+              filteredData.map((g) => ({ itemCode: g.itemCode, itemName: g.itemName, itemType: g.itemType, itemSpec: g.itemSpec, uom: g.uom, balances: g.balances })),
+              [
+                ["내려받은 범위", "현재 화면의 조회 결과 전체 (페이지 구분 없음)"],
+                ["검색어", keyword.trim() || "(없음)"],
+                ["사업장", selectedSiteId === "all" ? "전체" : (sites.find((x) => x.id === selectedSiteId)?.name ?? selectedSiteId)],
+                ["창고", selectedWarehouseId === "all" ? "전체" : (warehouseOptions.find((x) => x.id === selectedWarehouseId)?.name ?? selectedWarehouseId)],
+                ["재고 0 포함", includeZero ? "포함" : "제외"],
+              ],
+            )
+          }
+        >
+          엑셀 다운로드
+        </Button>
       </div>
 
       {/* 품목 그룹 테이블 — 행 클릭 시 inline 펼침 */}

@@ -1,5 +1,7 @@
 "use client"
 
+import { Button } from "@/components/ui/button"
+import { downloadInventoryExcel } from "../../inventory/inventory-excel-download"
 import { useMemo, useState } from "react"
 import { Search, AlertTriangle } from "lucide-react"
 import { DataTable } from "@/components/common/data-table"
@@ -266,6 +268,23 @@ export function MaterialStockDataTable({ data }: MaterialStockDataTableProps) {
           />
           재고 0 포함
         </label>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 text-[14px]"
+          onClick={() =>
+            downloadInventoryExcel(
+              filteredData.map((g) => ({ itemCode: g.itemCode, itemName: g.itemName, itemType: g.itemType, itemSpec: g.itemSpec, uom: g.uom, balances: g.lotBalances })),
+              [
+                ["내려받은 범위", "현재 화면의 조회 결과 전체 (페이지 구분 없음)"],
+                ["검색어", keyword.trim() || "(없음)"],
+                ["재고 0 포함", includeZero ? "포함" : "제외"],
+              ],
+            )
+          }
+        >
+          엑셀 다운로드
+        </Button>
         <span className="text-[13px] text-muted-foreground">
           품목 행을 클릭하면 바로 아래에 재고 상세가 펼쳐집니다.
         </span>

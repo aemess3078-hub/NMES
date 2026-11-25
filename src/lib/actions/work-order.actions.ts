@@ -956,6 +956,7 @@ export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: stri
   const retryTargets = useManualManufacturingNo
     ? [["tenantId", "orderNo"]]
     : [["tenantId", "orderNo"], ["tenantId", "manufacturingNo"]]
+  let createdWorkOrder: { id: string; orderNo: string } | null = null
 
   try {
     await withUniqueBusinessNumberRetry(async (attempt) => {
@@ -1004,6 +1005,7 @@ export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: stri
           },
           select: { id: true },
         })
+        createdWorkOrder = { id: workOrder.id, orderNo }
 
         await syncProductionPlanStatusForWorkOrder(tx, workOrder.id, tenantId)
         await recordAuditLog(tx, {
@@ -1033,6 +1035,7 @@ export async function createWorkOrder(data: CreateWorkOrderInput, tenantId: stri
 
   revalidatePath("/app/mes/work-orders")
   revalidatePath("/app/mes/production-plan")
+  return createdWorkOrder as { id: string; orderNo: string } | null
 }
 
 export async function updateWorkOrder(id: string, data: CreateWorkOrderInput) {

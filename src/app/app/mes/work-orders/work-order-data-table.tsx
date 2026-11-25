@@ -1,5 +1,6 @@
 "use client"
 
+import { WorkOrderImportButton } from "./work-order-import-button"
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -305,7 +306,8 @@ export function WorkOrderDataTable({
   return (
     <div className="space-y-4">
       {canMutate && (
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          <WorkOrderImportButton />
           <Button
             onClick={() => {
               setEditingWorkOrder(null)
