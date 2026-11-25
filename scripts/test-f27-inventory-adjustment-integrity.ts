@@ -10,7 +10,10 @@ function section(source: string, start: string, end?: string): string {
   const startIndex = source.indexOf(start)
   assert.notEqual(startIndex, -1, `${start} 섹션을 찾을 수 없음`)
   if (!end) return source.slice(startIndex)
-  const endIndex = source.indexOf(end, startIndex + start.length)
+  // 서버 전용 함수가 internal 모듈로 옮겨져 구분 주석의 순서가 바뀔 수 있다: 끝 표식이 시작 뒤에 없으면 다음 최상위 export 직전까지를 구간으로 본다.
+  let endIndex = source.indexOf(end, startIndex + start.length)
+  if (endIndex === -1) endIndex = source.indexOf("\nexport ", startIndex + start.length)
+  if (endIndex === -1) endIndex = source.length
   assert.notEqual(endIndex, -1, `${end} 섹션을 찾을 수 없음`)
   return source.slice(startIndex, endIndex)
 }

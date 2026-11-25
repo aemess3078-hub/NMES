@@ -108,11 +108,13 @@ export async function POST(req: NextRequest) {
         console.error(`[attachment upload] compensation cleanup failed: ${uploadedStoragePath} — ${cleanup.error}`)
       }
     }
+    // 상태 코드 판단은 원본 오류 코드로, 응답 본문은 allowlist 를 거친 문구로(getErrorMessage 는 UNAUTHORIZED/FORBIDDEN 도 한국어로 바꾼다).
+    const rawMessage = err instanceof Error ? err.message : ""
     const message = getErrorMessage(err)
-    if (message === "UNAUTHORIZED") {
+    if (rawMessage === "UNAUTHORIZED") {
       return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 })
     }
-    if (message === "FORBIDDEN" || message === ROLE_PERMISSION_DENIED_MESSAGE) {
+    if (rawMessage === "FORBIDDEN" || rawMessage === ROLE_PERMISSION_DENIED_MESSAGE) {
       return NextResponse.json({ error: "업로드 권한이 없습니다." }, { status: 403 })
     }
     return NextResponse.json({ error: message }, { status: 400 })

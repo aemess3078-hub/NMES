@@ -105,6 +105,7 @@ async function runActionScenarios() {
     "@/lib/auth/pop-worker-session": { getPopWorkerSession: async () => ({ tenantId: "tenant", siteId: "site", profileId: "worker", tenantUserId: "tu" }) },
     "@/lib/auth/pop-pin": {},
     "next/headers": { headers: async () => new Headers() },
+    "@/lib/utils": { getErrorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)) },
     "@/lib/login-history": { createLoginHistoryLog: noop },
     "@/lib/login-lock": { IP_FAIL_WINDOW_MS: 600000, POP_FAIL_LOGIN_ID: "POP_PIN", countRecentIpFailures: async () => 0, ipFailLimit: () => 10 },
     "@/lib/production-plan-sync": {},

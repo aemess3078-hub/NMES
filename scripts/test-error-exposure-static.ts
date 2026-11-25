@@ -4,6 +4,8 @@
  *  - NCWatch 수신 API 의 장비별 오류 응답은 고정 문구다(게이트웨이로 SQL/Prisma 문구가 나가지 않는다)
  *  - 업로드 API 오류도 allowlist(getErrorMessage)를 거친다
  */
+// actions 모듈과 internal 모듈을 구분해서 읽어야 하므로 소스 합치기 preload 를 끈다.
+process.env.NMES_RAW_SOURCE_READ = "1"
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"

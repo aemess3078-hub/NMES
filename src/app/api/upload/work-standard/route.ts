@@ -113,8 +113,10 @@ export async function POST(req: NextRequest) {
     const publicUrl = `${supabaseUrl}/storage/v1/object/public/${BUCKET}/${storagePath}`
     return NextResponse.json({ url: publicUrl })
   } catch (err) {
+    // 상태 코드 판단은 원본 오류 코드로, 응답 본문은 allowlist 를 거친 문구로(getErrorMessage 는 UNAUTHORIZED/FORBIDDEN 도 한국어로 바꾼다).
+    const rawMessage = err instanceof Error ? err.message : ""
     const message = getErrorMessage(err)
-    if (message === "UNAUTHORIZED" || message === "FORBIDDEN") {
+    if (rawMessage === "UNAUTHORIZED" || rawMessage === "FORBIDDEN") {
       return NextResponse.json({ error: "업로드 권한이 없습니다." }, { status: 403 })
     }
     return NextResponse.json({ error: message }, { status: 500 })

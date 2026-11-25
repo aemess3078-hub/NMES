@@ -7,6 +7,8 @@
  *   E4 로그아웃 상태에서 모든 액션 호출은 데이터 없이 거부·빈 응답이다(무인증 호출 차단)
  *   E5 권한이 없는 하위 역할은 리소스 READ 가드에서 거부된다
  */
+// actions 모듈과 internal 모듈을 구분해서 읽어야 하므로 소스 합치기 preload 를 끈다.
+process.env.NMES_RAW_SOURCE_READ = "1"
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"

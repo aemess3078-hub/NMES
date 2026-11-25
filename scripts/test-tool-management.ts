@@ -243,7 +243,7 @@ const actionsSource = fs.readFileSync("src/lib/actions/tool.actions.ts", "utf8")
 
 // ─── T21: 기존 설비수리/점검이력 기능을 재사용(중복 재구현 금지) ────────────
 {
-  const importsExisting = /import\s*\{\s*getRepairRequests,\s*getDailyChecks\s*\}\s*from\s*"\.\/equipment-management\.actions"/.test(actionsSource)
+  const importsExisting = /import\s*\{\s*getRepairRequests,\s*getDailyChecks\s*\}\s*from\s*"\.\/equipment-management\.(actions|internal)"/.test(actionsSource)
   const callsExisting = /getRepairRequests\(\{\s*equipmentId:\s*id\s*\}\)/.test(actionsSource) && /getDailyChecks\(\{\s*equipmentId:\s*id\s*\}\)/.test(actionsSource)
   const noOwnRepairModel = !/model\s+ToolRepair|model\s+ToolInspection/.test(fs.readFileSync("prisma/schema.prisma", "utf8"))
   assertTrue(

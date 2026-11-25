@@ -71,6 +71,8 @@ const testEnv = {
   POP_WORKER_SESSION_SECRET: process.env.POP_WORKER_SESSION_SECRET || "test-only-pop-session-secret-0123456789",
   DEFAULT_TENANT_ID: process.env.DEFAULT_TENANT_ID || "tenant-test",
   AI_ENABLED: "false",
+  // 소스 텍스트 검사 테스트가 "<이름>.actions.ts + <이름>.internal.ts" 를 한 모듈로 읽게 한다(Phase 8-A, scripts/helpers/source-with-internal.js).
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require "${path.join(root, "scripts", "helpers", "source-with-internal.js").split(path.sep).join("/")}"`].filter(Boolean).join(" "),
 }
 delete testEnv.OPENAI_API_KEY
 
