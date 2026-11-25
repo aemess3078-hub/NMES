@@ -32,6 +32,7 @@ import {
   getItemPrice,
 } from "@/lib/actions/purchase-order.actions"
 import { PurchaseOrderStatus } from "@prisma/client"
+import { SearchableItemCombobox } from "@/components/common/searchable-item-combobox"
 import type { PurchaseOrderRow } from "./columns"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -243,21 +244,14 @@ export function PurchaseOrderFormSheet({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>공급사</FormLabel>
-                  <Select
-                    onValueChange={(v) => handleSupplierChange(v)}
-                    value={field.value ?? undefined}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="공급사 선택" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {suppliers.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          [{s.code}] {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableItemCombobox
+                    items={suppliers}
+                    value={field.value ?? ""}
+                    onSelect={(v) => { if (v) handleSupplierChange(v) }}
+                    placeholder="공급사 선택"
+                    searchPlaceholder="공급사 코드 또는 이름 검색"
+                    triggerClassName="h-10"
+                  />
                   <FormMessage />
                 </FormItem>
               )}
@@ -426,29 +420,15 @@ export function PurchaseOrderFormSheet({
                         name={`items.${index}.itemId`}
                         render={({ field: f }) => (
                           <FormItem className="pr-2">
-                            <Select
-                              onValueChange={(v) => {
-                                f.onChange(v)
-                                handleItemChange(index, v)
-                              }}
-                              value={f.value ?? undefined}
+                            <SearchableItemCombobox
+                              items={items}
+                              value={f.value ?? ""}
+                              onSelect={(v) => { if (!v) return; f.onChange(v); handleItemChange(index, v) }}
                               disabled={isItemEditDisabled}
-                            >
-                              <SelectTrigger className="h-8 text-[13px]">
-                                <SelectValue placeholder="품목 선택" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {items.map((item) => (
-                                  <SelectItem
-                                    key={item.id}
-                                    value={item.id}
-                                    className="text-[13px]"
-                                  >
-                                    [{item.code}] {item.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              placeholder="품목 선택"
+                              searchPlaceholder="품목코드 또는 품목명 검색"
+                              triggerClassName="h-8 text-[13px]"
+                            />
                             <FormMessage className="text-[12px]" />
                           </FormItem>
                         )}

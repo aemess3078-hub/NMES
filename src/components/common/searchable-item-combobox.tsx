@@ -12,7 +12,8 @@ export type SearchableItemOption = {
   id: string
   code: string
   name: string
-  itemType: string
+  /** 없으면(공급사 등) 유형 표시·검색을 생략한다 */
+  itemType?: string
 }
 
 interface SearchableItemComboboxProps {
@@ -38,9 +39,11 @@ const itemTypeLabels: Record<string, string> = {
   CONSUMABLE: "소모품",
 }
 
-function getItemTypeLabel(itemType: string) {
+function getItemTypeLabel(itemType?: string) {
+  if (!itemType) return ""
   return itemTypeLabels[itemType] ?? itemType
 }
+const typeSuffix = (itemType?: string) => (itemType ? ` (${getItemTypeLabel(itemType)})` : "")
 
 export function SearchableItemCombobox({
   items,
@@ -64,7 +67,7 @@ export function SearchableItemCombobox({
     () =>
       items.map((item) => ({
         ...item,
-        searchText: `${item.code} ${item.name} ${getItemTypeLabel(item.itemType)} ${item.itemType} ${item.itemType.replaceAll("_", " ")}`
+        searchText: `${item.code} ${item.name} ${getItemTypeLabel(item.itemType)} ${item.itemType ?? ""} ${(item.itemType ?? "").replaceAll("_", " ")}`
           .trim()
           .toLocaleLowerCase(),
       })),
@@ -119,7 +122,7 @@ export function SearchableItemCombobox({
         >
           <span className="min-w-0 truncate text-left">
             {selectedItem
-              ? `[${selectedItem.code}] ${selectedItem.name} (${getItemTypeLabel(selectedItem.itemType)})`
+              ? `[${selectedItem.code}] ${selectedItem.name}${typeSuffix(selectedItem.itemType)}`
               : placeholder}
           </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
@@ -209,7 +212,7 @@ export function SearchableItemCombobox({
                   />
                   <span className="min-w-0 flex-1 truncate">
                     <span className="font-mono text-muted-foreground">[{item.code}]</span>{" "}
-                    {item.name} ({getItemTypeLabel(item.itemType)})
+                    {item.name}{typeSuffix(item.itemType)}
                   </span>
                   {itemDisabled && (
                     <span className="shrink-0 text-[13px] text-muted-foreground">

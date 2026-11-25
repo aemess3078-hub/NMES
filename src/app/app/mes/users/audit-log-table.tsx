@@ -14,6 +14,13 @@ import {
 } from "@/components/ui/select"
 import { AuditAction } from "@prisma/client"
 import {
+  AUDIT_ENTITY_TYPE_LABELS,
+  formatAuditChangesAsText,
+  getAuditSummary,
+  type AuditFormatInput,
+} from "@/lib/audit-log-format"
+import { AuditLogDetail } from "./audit-log-detail"
+import {
   getAuditLogs,
   getAuditLogsExport,
   type AuditLogRow,
@@ -29,41 +36,7 @@ const ACTION_CONFIG: Record<string, { label: string; className: string }> = {
   REJECT: { label: "반려", className: "bg-amber-50 text-amber-700 border-amber-200" },
 }
 
-const ENTITY_TYPE_LABELS: Record<string, string> = {
-  TenantUser: "사용자",
-  Profile: "프로필",
-  UserCredential: "비밀번호/PIN",
-  EngineeringChange: "변경관리(ECN)",
-  SignupRequest: "가입신청",
-  SalesOrder: "수주",
-  ProductionPlan: "생산계획",
-  WorkOrder: "작업지시",
-  MaterialIssue: "자재출고",
-  FinishedGoodsReceipt: "완제품입고",
-  ShipmentOrder: "출하",
-  PurchaseOrder: "발주",
-  ReceivingInspection: "자재입고",
-  OutsourcingOrder: "외주발주",
-  WipMovement: "재공 이동",
-  QualityInspection: "검사",
-  DefectRecord: "불량",
-  InventoryBalance: "재고",
-  RolePermission: "역할권한",
-  EquipmentProblemType: "설비 문제유형",
-  EquipmentRepairRequest: "설비 수리요청",
-  BOM: "BOM",
-  Item: "품목",
-  BusinessPartner: "거래처",
-  Routing: "라우팅",
-  WorkCenter: "작업센터",
-  Site: "사업장",
-  Warehouse: "창고/로케이션",
-  ItemCategory: "품목 카테고리",
-  ItemGroup: "품목 그룹",
-  ItemPrice: "품목 가격",
-  CodeGroup: "공통코드 그룹",
-  CommonCode: "공통코드",
-}
+const ENTITY_TYPE_LABELS = AUDIT_ENTITY_TYPE_LABELS
 
 function formatDateTime(iso: string): string {
   const d = new Date(iso)
@@ -88,12 +61,17 @@ const ENTITY_FILTERS = [
   "TenantUser",
 ]
 
-function formatJsonPreview(value: unknown): string {
-  if (value === null || value === undefined) return "—"
-  try {
-    return JSON.stringify(value, null, 2)
-  } catch {
-    return String(value)
+function toFormatInput(r: AuditLogRow): AuditFormatInput {
+  return {
+    entityType: r.entityType,
+    entityId: r.entityId,
+    action: r.action,
+    actorName: r.actorName,
+    actorLabel: r.actorLabel,
+    targetLabel: r.targetLabel,
+    beforeData: r.beforeData,
+    afterData: r.afterData,
+    refNames: r.refNames,
   }
 }
 
@@ -157,17 +135,17 @@ export function AuditLogTable({ initialData }: { initialData: PaginatedResult<Au
       })
       const XLSX = await import("xlsx")
       const wsData = [
-        ["일시", "사용자", "동작", "대상 유형", "작업 대상", "메뉴", "IP", "변경 전", "변경 후"],
+        ["일시", "사용자", "동작", "대상 유형", "작업 대상", "메뉴", "IP", "요약", "변경 내용"],
         ...allRows.map((r) => [
           formatDateTime(r.actedAt),
           r.actorName ?? r.actorLabel ?? "시스템",
           ACTION_CONFIG[r.action]?.label ?? r.action,
           ENTITY_TYPE_LABELS[r.entityType] ?? r.entityType,
-          r.targetLabel || r.entityId,
+          r.targetLabel,
           r.menuName ?? "",
           r.ipAddress ?? "",
-          formatJsonPreview(r.beforeData),
-          formatJsonPreview(r.afterData),
+          getAuditSummary(toFormatInput(r)),
+          formatAuditChangesAsText(toFormatInput(r)),
         ]),
       ]
       const wb = XLSX.utils.book_new()
@@ -359,12 +337,8 @@ export function AuditLogTable({ initialData }: { initialData: PaginatedResult<Au
                       {ENTITY_TYPE_LABELS[r.entityType] ?? r.entityType}
                     </td>
                     <td className="px-4 py-2.5 text-[13px] max-w-[280px]">
-                      <span className="block truncate" title={r.targetLabel || r.entityId}>
-                        {r.targetLabel || (
-                          <span className="text-muted-foreground font-mono text-[12px]">
-                            {r.entityId ? `ID: ${r.entityId.slice(0, 12)}…` : "—"}
-                          </span>
-                        )}
+                      <span className="block truncate" title={r.targetLabel || undefined}>
+                        {r.targetLabel || <span className="text-muted-foreground">—</span>}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-[13px] text-muted-foreground whitespace-nowrap">
@@ -374,23 +348,12 @@ export function AuditLogTable({ initialData }: { initialData: PaginatedResult<Au
                       {r.ipAddress ?? "—"}
                     </td>
                     <td className="px-4 py-2.5 text-[13px]">
-                      <details className="max-w-[340px]">
+                      <details>
                         <summary className="cursor-pointer text-[13px] text-slate-600 hover:text-slate-950">
-                          변경 전후
+                          변경 내용 보기
                         </summary>
-                        <div className="mt-2 grid gap-2">
-                          <div>
-                            <div className="mb-1 text-[12px] font-medium text-muted-foreground">변경 전</div>
-                            <pre className="max-h-48 overflow-auto rounded-lg bg-slate-50 p-2 text-[12px] leading-relaxed text-slate-700">
-                              {formatJsonPreview(r.beforeData)}
-                            </pre>
-                          </div>
-                          <div>
-                            <div className="mb-1 text-[12px] font-medium text-muted-foreground">변경 후</div>
-                            <pre className="max-h-48 overflow-auto rounded-lg bg-slate-50 p-2 text-[12px] leading-relaxed text-slate-700">
-                              {formatJsonPreview(r.afterData)}
-                            </pre>
-                          </div>
+                        <div className="mt-2">
+                          <AuditLogDetail input={toFormatInput(r)} />
                         </div>
                       </details>
                     </td>

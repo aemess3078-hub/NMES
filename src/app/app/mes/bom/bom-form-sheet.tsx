@@ -25,6 +25,7 @@ import {
 import { bomFormSchema, BOMFormValues } from "./bom-form-schema"
 import { createBom, updateBom } from "@/lib/actions/bom.actions"
 import { BOMStatus } from "@prisma/client"
+import { SearchableItemCombobox } from "@/components/common/searchable-item-combobox"
 
 interface ParentItem {
   id: string
@@ -167,15 +168,23 @@ export function BomFormSheet({
           <div className="space-y-4">
             <p className="text-[15px] font-medium text-foreground">BOM 정보</p>
 
-            <FormSelectField
+            <FormField
               control={form.control}
               name="itemId"
-              label="대상 품목"
-              placeholder="완제품 또는 반제품 선택"
-              options={parentItems.map((item) => ({
-                label: `[${item.code}] ${item.name} (${itemTypeLabels[item.itemType] ?? item.itemType})`,
-                value: item.id,
-              }))}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>대상 품목</FormLabel>
+                  <SearchableItemCombobox
+                    items={parentItems}
+                    value={field.value ?? ""}
+                    onSelect={(v) => field.onChange(v)}
+                    placeholder="완제품 또는 반제품 선택"
+                    searchPlaceholder="품목코드 또는 품목명 검색"
+                    triggerClassName="h-10"
+                  />
+                  <FormMessage />
+                </FormItem>
+              )}
             />
 
             <div className="grid grid-cols-2 gap-4">
@@ -246,25 +255,14 @@ export function BomFormSheet({
                       name={`bomItems.${index}.componentItemId`}
                       render={({ field: f }) => (
                         <FormItem className="pr-2">
-                          <Select
-                            onValueChange={f.onChange}
-                            value={f.value ?? undefined}
-                          >
-                            <SelectTrigger className="h-8 text-[13px]">
-                              <SelectValue placeholder="자재 선택" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {componentItems.map((item) => (
-                                <SelectItem
-                                  key={item.id}
-                                  value={item.id}
-                                  className="text-[13px]"
-                                >
-                                  [{item.code}] {item.name} ({item.uom})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <SearchableItemCombobox
+                            items={componentItems}
+                            value={f.value ?? ""}
+                            onSelect={(v) => f.onChange(v)}
+                            placeholder="자재 선택"
+                            searchPlaceholder="자재코드 또는 자재명 검색"
+                            triggerClassName="h-8 text-[13px]"
+                          />
                           <FormMessage className="text-[12px]" />
                         </FormItem>
                       )}

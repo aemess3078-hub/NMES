@@ -12,6 +12,7 @@ import {
 import { UserRole, type AuditAction, type LoginEventType, type LoginFailReason, type Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { getErrorMessage } from "@/lib/utils"
+import { AUDIT_ENTITY_TYPE_LABELS, AUDIT_REF_KEYS } from "@/lib/audit-log-format"
 import { requireResourcePermission } from "@/lib/auth/role-permissions"
 
 const RESET_PASSWORD = 'Cns@123'
@@ -497,6 +498,8 @@ export type AuditLogRow = {
   actedAt: string
   beforeData: Prisma.JsonValue | null
   afterData: Prisma.JsonValue | null
+  /** 데이터에 포함된 내부 ID → 사람이 읽을 수 있는 이름/코드 (표시 계층용) */
+  refNames: Record<string, string>
 }
 
 export type AuditLogFilter = {
@@ -527,6 +530,7 @@ function buildTargetLabel(
   afterData: Record<string, unknown> | null,
   tuMap: Map<string, { name: string; email: string }>,
   profileMap: Map<string, { name: string; email: string }>,
+  entityNames?: Map<string, string>,
 ): string {
   const after = afterData ?? {}
   const before = beforeData ?? {}
@@ -591,9 +595,17 @@ function buildTargetLabel(
     return `변경요청 (ID: ${entityId.slice(0, 8)}…)`
   }
 
-  // 기타 엔티티 — entityType + id 앞 8자리
-  if (!entityId) return "—"
-  return `${entityType} (ID: ${entityId.slice(0, 8)}…)`
+  // 기타 엔티티 — 업무영역 이름 + 데이터에 있는 이름/코드/번호 (내부 ID는 노출하지 않는다)
+  const entityLabel = AUDIT_ENTITY_TYPE_LABELS[entityType] ?? entityType
+  const pick = (src: Record<string, unknown>) => {
+    for (const k of ["name", "title", "code", "itemCode", "orderNo", "planNo", "requestNo", "shipmentNo", "returnNo", "ecnNo", "lotNo", "fileName", "groupName"]) {
+      const v = src[k]
+      if (typeof v === "string" && v.trim()) return v.trim()
+    }
+    return null
+  }
+  const readable = pick(after) ?? pick(before) ?? entityNames?.get(entityId) ?? null
+  return readable ? `${readable} (${entityLabel})` : entityLabel
 }
 
 function buildAuditLogWhere(
@@ -649,6 +661,115 @@ const AUDIT_LOG_SELECT = {
   actor: { select: { name: true } },
 } as const
 
+// 감사로그 데이터에 포함된 내부 ID(siteId, itemId 등)를 사람이 읽을 수 있는 이름/코드로 바꾸기 위한 일괄 조회.
+// 모델별 findMany 1회씩만 수행한다(N+1 없음). 한 번에 최대 100건(엑셀은 최대 10,000건)의 로그가 대상이다.
+const AUDIT_REF_MODEL: Record<string, string> = {
+  siteId: "Site",
+  itemId: "Item",
+  itemIds: "Item",
+  warehouseId: "Warehouse",
+  supplierId: "BusinessPartner",
+  customerId: "BusinessPartner",
+  partnerId: "BusinessPartner",
+  assigneeId: "Profile",
+  inspectorId: "Profile",
+  ownerId: "Profile",
+  verifierId: "Profile",
+  decidedById: "Profile",
+  completedById: "Profile",
+  equipmentId: "Equipment",
+  workCenterId: "WorkCenter",
+  salesOrderId: "SalesOrder",
+  sourceSalesOrderId: "SalesOrder",
+  purchaseOrderId: "PurchaseOrder",
+  productionPlanId: "ProductionPlan",
+  planId: "ProductionPlan",
+  workOrderId: "WorkOrder",
+  lotId: "Lot",
+  routingId: "Routing",
+}
+
+// entityId 가 가리키는 모델 (작업 대상 이름 표시용)
+const AUDIT_ENTITY_MODEL: Record<string, string> = {
+  Item: "Item",
+  Site: "Site",
+  Warehouse: "Warehouse",
+  BusinessPartner: "BusinessPartner",
+  Equipment: "Equipment",
+  WorkCenter: "WorkCenter",
+  SalesOrder: "SalesOrder",
+  PurchaseOrder: "PurchaseOrder",
+  ProductionPlan: "ProductionPlan",
+  WorkOrder: "WorkOrder",
+  Routing: "Routing",
+}
+
+function addAuditRefId(byModel: Map<string, Set<string>>, model: string, id: string) {
+  if (!byModel.has(model)) byModel.set(model, new Set())
+  byModel.get(model)!.add(id)
+}
+
+function collectAuditRefIds(value: unknown, byModel: Map<string, Set<string>>, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 4) return
+  if (Array.isArray(value)) {
+    for (const v of value) collectAuditRefIds(v, byModel, depth + 1)
+    return
+  }
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    const model = AUDIT_REF_MODEL[key]
+    if (model && AUDIT_REF_KEYS.has(key)) {
+      for (const id of Array.isArray(v) ? v : [v]) {
+        if (typeof id === "string" && id) addAuditRefId(byModel, model, id)
+      }
+    } else {
+      collectAuditRefIds(v, byModel, depth + 1)
+    }
+  }
+}
+
+async function resolveAuditRefNames(
+  tenantId: string,
+  byModel: Map<string, Set<string>>,
+): Promise<Map<string, string>> {
+  const names = new Map<string, string>()
+  const ids = (m: string) => Array.from(byModel.get(m) ?? [])
+  const codeName = (r: { id: string; code: string; name: string }) => names.set(r.id, `${r.code} / ${r.name}`)
+  const onlyName = (r: { id: string; name: string }) => names.set(r.id, r.name)
+  const sel = { id: true, code: true, name: true } as const
+
+  const jobs: Promise<void>[] = []
+  if (ids("Site").length) jobs.push(prisma.site.findMany({ where: { id: { in: ids("Site") }, tenantId }, select: sel }).then((rs) => rs.forEach(onlyName)))
+  if (ids("Item").length) jobs.push(prisma.item.findMany({ where: { id: { in: ids("Item") }, tenantId }, select: sel }).then((rs) => rs.forEach(codeName)))
+  if (ids("Warehouse").length) jobs.push(prisma.warehouse.findMany({ where: { id: { in: ids("Warehouse") }, tenantId }, select: sel }).then((rs) => rs.forEach(onlyName)))
+  if (ids("BusinessPartner").length) jobs.push(prisma.businessPartner.findMany({ where: { id: { in: ids("BusinessPartner") }, tenantId }, select: sel }).then((rs) => rs.forEach(onlyName)))
+  if (ids("Profile").length) jobs.push(prisma.profile.findMany({ where: { id: { in: ids("Profile") } }, select: { id: true, name: true } }).then((rs) => rs.forEach(onlyName)))
+  if (ids("Equipment").length) jobs.push(prisma.equipment.findMany({ where: { id: { in: ids("Equipment") }, tenantId }, select: sel }).then((rs) => rs.forEach(codeName)))
+  if (ids("WorkCenter").length) jobs.push(prisma.workCenter.findMany({ where: { id: { in: ids("WorkCenter") } }, select: sel }).then((rs) => rs.forEach(codeName)))
+  if (ids("SalesOrder").length) jobs.push(prisma.salesOrder.findMany({ where: { id: { in: ids("SalesOrder") }, tenantId }, select: { id: true, orderNo: true } }).then((rs) => rs.forEach((r) => names.set(r.id, r.orderNo))))
+  if (ids("PurchaseOrder").length) jobs.push(prisma.purchaseOrder.findMany({ where: { id: { in: ids("PurchaseOrder") }, tenantId }, select: { id: true, orderNo: true } }).then((rs) => rs.forEach((r) => names.set(r.id, r.orderNo))))
+  if (ids("ProductionPlan").length) jobs.push(prisma.productionPlan.findMany({ where: { id: { in: ids("ProductionPlan") }, tenantId }, select: { id: true, planNo: true } }).then((rs) => rs.forEach((r) => names.set(r.id, r.planNo))))
+  if (ids("WorkOrder").length) jobs.push(prisma.workOrder.findMany({ where: { id: { in: ids("WorkOrder") }, tenantId }, select: { id: true, orderNo: true } }).then((rs) => rs.forEach((r) => names.set(r.id, r.orderNo))))
+  if (ids("Lot").length) jobs.push(prisma.lot.findMany({ where: { id: { in: ids("Lot") }, tenantId }, select: { id: true, lotNo: true } }).then((rs) => rs.forEach((r) => names.set(r.id, r.lotNo))))
+  if (ids("Routing").length) jobs.push(prisma.routing.findMany({ where: { id: { in: ids("Routing") }, tenantId }, select: sel }).then((rs) => rs.forEach(codeName)))
+  await Promise.all(jobs)
+  return names
+}
+
+/** 한 로그의 before/after 에 등장하는 ID 만 골라 클라이언트로 보낸다(전체 맵을 행마다 복제하지 않는다). */
+function pickRefNames(before: unknown, after: unknown, all: Map<string, string>): Record<string, string> {
+  const byModel = new Map<string, Set<string>>()
+  collectAuditRefIds(before, byModel)
+  collectAuditRefIds(after, byModel)
+  const out: Record<string, string> = {}
+  for (const set of Array.from(byModel.values())) {
+    for (const id of Array.from(set)) {
+      const name = all.get(id)
+      if (name) out[id] = name
+    }
+  }
+  return out
+}
+
 async function enrichAuditLogRows(
   rows: Array<{
     id: string
@@ -663,7 +784,8 @@ async function enrichAuditLogRows(
     beforeData: Prisma.JsonValue
     afterData: Prisma.JsonValue
     actor: { name: string } | null
-  }>
+  }>,
+  tenantId: string,
 ): Promise<AuditLogRow[]> {
   const tuIds = Array.from(new Set(
     rows.filter((r) => r.entityType === "TenantUser").map((r) => r.entityId)
@@ -687,6 +809,16 @@ async function enrichAuditLogRows(
       : Promise.resolve([] as { id: string; name: string; email: string }[]),
   ])
 
+  // 데이터 안의 내부 ID + 작업 대상(entityId) 이름 일괄 조회
+  const refIdsByModel = new Map<string, Set<string>>()
+  for (const r of rows) {
+    collectAuditRefIds(r.beforeData, refIdsByModel)
+    collectAuditRefIds(r.afterData, refIdsByModel)
+    const entityModel = AUDIT_ENTITY_MODEL[r.entityType]
+    if (entityModel && r.entityId) addAuditRefId(refIdsByModel, entityModel, r.entityId)
+  }
+  const refNameMap = await resolveAuditRefNames(tenantId, refIdsByModel)
+
   const tuMap = new Map<string, { name: string; email: string }>(
     tuRows.map((tu) => [tu.id, { name: tu.profile.name || "", email: tu.profile.email }])
   )
@@ -703,7 +835,7 @@ async function enrichAuditLogRows(
       actorLabel: r.actorLabel,
       entityType: r.entityType,
       entityId: r.entityId,
-      targetLabel: buildTargetLabel(r.entityType, r.entityId, r.action, before, after, tuMap, profileMap),
+      targetLabel: buildTargetLabel(r.entityType, r.entityId, r.action, before, after, tuMap, profileMap, refNameMap),
       action: r.action,
       menuName: r.menuName,
       ipAddress: r.ipAddress,
@@ -711,6 +843,7 @@ async function enrichAuditLogRows(
       actedAt: r.actedAt.toISOString(),
       beforeData: r.beforeData,
       afterData: r.afterData,
+      refNames: pickRefNames(r.beforeData, r.afterData, refNameMap),
     }
   })
 }
@@ -736,7 +869,7 @@ export async function getAuditLogs(
     }),
   ])
 
-  const rows = await enrichAuditLogRows(rawRows)
+  const rows = await enrichAuditLogRows(rawRows, tenantId)
   return { rows, total, page, pageSize }
 }
 
@@ -755,7 +888,7 @@ export async function getAuditLogsExport(
     take: 10000,
   })
 
-  return enrichAuditLogRows(rawRows)
+  return enrichAuditLogRows(rawRows, tenantId)
 }
 
 // ─── 재활성화 ─────────────────────────────────────────────────────────────────
