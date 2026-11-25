@@ -4,8 +4,11 @@
  * 자재입고 엑셀 일괄 등록. 한 문서 = 같은 문서키의 행 = 한 발주에 대한 여러 품목·LOT 입고.
  *
  *  - 입고 처리는 화면의 자재입고(createReceivingInspection)를 **그대로 호출**한다 → 발주 상태·잔량·LOT 정책·재고·입고거래·감사로그가 같은 코드로 처리된다.
- *  - 각 줄의 요청 ID(requestId)는 (테넌트, 문서키, 내용, 줄 번호)에서 결정적으로 만든다.
+ *  - 각 줄의 요청 ID(requestId)는 (테넌트, 문서키, 줄 번호)에서 결정적으로 만든다(내용은 넣지 않는다 — Phase 6).
  *    같은 파일을 다시 올리면(응답 유실·중단 뒤 재시도) 이미 처리된 줄은 같은 결과로 건너뛰고 남은 줄만 이어서 처리한다 → 이중 입고가 생기지 않는다.
+ *    일부 줄만 입고된 뒤 **수정한 파일을 같은 문서키로 다시 올려도** 이미 입고된 줄은 새 요청이 되지 않는다:
+ *      · 이미 입고된 줄의 내용이 그대로면 건너뛰고, 실패했던 줄(수정 포함)만 처리한다.
+ *      · 이미 입고된 줄의 내용(수량·LOT·창고 등)이 달라졌으면 문서 전체를 오류로 막고(어떤 줄도 처리하지 않음) 안내한다.
  *    새 문서키를 만들어 복구하지 않는다.
  *  - 입고는 줄마다 하나의 트랜잭션이다. 미리보기에서 줄 단위 검증(상태·잔량·LOT 정책·중복 LOT·창고)을 모두 마치므로 정상 문서는 끝까지 처리되지만,
  *    실행 중 다른 사용자가 같은 발주를 먼저 입고하는 경우처럼 중간에 실패하면 앞 줄은 입고된 채로 남고 그 사실과 "다시 올리면 남은 줄만 처리됨"을 안내한다.
@@ -20,6 +23,7 @@ import { runImportDocument } from "@/lib/excel/import-runner.server"
 import { assertWithinRemaining, validateReceivingQuantities } from "@/lib/receiving-quantity"
 import { formatScaledQty, toScaledQty } from "@/lib/quantity-scale"
 import { createReceivingInspection } from "@/lib/actions/receiving.actions"
+import { computeReceivingRequestHash } from "@/lib/services/receiving-request.service"
 import {
   IMPORT_MAX_DOCUMENTS,
   IMPORT_MAX_TEXT_LENGTH,
@@ -64,8 +68,13 @@ export type ReceiptImportPreview = {
 }
 export type ReceiptOutcome = { documentKey: string; status: "CREATED" | "SKIPPED_DUPLICATE" | "FAILED" | "EXCLUDED"; orderNo?: string; message?: string }
 
-function lineRequestId(tenantId: string, documentKey: string, docHash: string, lineIndex: number) {
-  return "xl" + createHash("sha256").update(`${tenantId}|${KIND}|${documentKey}|${docHash}|${lineIndex}`).digest("hex").slice(0, 40)
+function lineRequestId(tenantId: string, documentKey: string, lineIndex: number) {
+  return "xl" + createHash("sha256").update(`${tenantId}|${KIND}|${documentKey}|${lineIndex}`).digest("hex").slice(0, 40)
+}
+function lineResultOf(line: { acceptedQty: string | null; rejectedQty: string | null }): "PASS" | "FAIL" | "CONDITIONAL" {
+  const accepted = toScaledQty(line.acceptedQty ?? "0")
+  const rejected = toScaledQty(line.rejectedQty ?? "0")
+  return accepted === BigInt(0) ? "FAIL" : rejected > BigInt(0) ? "CONDITIONAL" : "PASS"
 }
 function docHashOf(orderNo: string, lines: ReceiptImportLine[]) {
   return hashContent({ orderNo, lines: lines.map((l) => [l.itemCode, l.receivedQty, l.acceptedQty, l.rejectedQty, l.warehouseCode, l.lotNo]) })
@@ -158,10 +167,38 @@ async function validateDocuments(tenantId: string, rows: RawImportRow[]): Promis
       } catch { /* 형식 오류는 아래 줄별 검증에서 알린다 */ }
     }
     // 이미 입고된 줄(같은 요청 ID)은 다시 검증·처리하지 않는다
-    const requestIds = lines.map((_, i) => lineRequestId(tenantId, group.key, docHash, i))
-    const doneRows = await prisma.receivingRequest.findMany({ where: { tenantId, requestId: { in: requestIds } }, select: { requestId: true } })
-    const doneSet = new Set(doneRows.map((r) => r.requestId))
-    lines.forEach((l, i) => { l.done = doneSet.has(requestIds[i]) })
+    const requestIds = lines.map((_, i) => lineRequestId(tenantId, group.key, i))
+    const doneRows = await prisma.receivingRequest.findMany({ where: { tenantId, requestId: { in: requestIds } }, select: { requestId: true, requestHash: true } })
+    const doneByRequestId = new Map(doneRows.map((r) => [r.requestId, r.requestHash]))
+    lines.forEach((l, i) => { l.done = doneByRequestId.has(requestIds[i]) })
+
+    // 이미 입고된 줄이 수정되었는지 확인한다(요청 해시 = 처리 당시 내용). 달라졌으면 문서 전체를 막는다.
+    let processedChanged = false
+    if (usable && order) {
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i]
+        if (!l.done) continue
+        const rowNum = parsed[i].rowNum
+        const candidates = order.items.filter((p) => p.item.code === l.itemCode)
+        const wh = warehouses.find((w) => w.code === l.warehouseCode && w.siteId === order.siteId)
+        let changed = candidates.length !== 1 || !wh || l.receivedQty === null
+        if (!changed) {
+          try {
+            const q = validateReceivingQuantities({ receivedQty: l.receivedQty, acceptedQty: l.acceptedQty, rejectedQty: l.rejectedQty })
+            const expected = computeReceivingRequestHash({
+              purchaseOrderId: order.id, purchaseOrderItemId: candidates[0].id, warehouseId: wh!.id,
+              receivedQty: formatScaledQty(q.received), acceptedQty: formatScaledQty(q.accepted), rejectedQty: formatScaledQty(q.rejected),
+              result: lineResultOf(l), note: `엑셀 일괄 등록 (${group.key})`, lotNo: l.lotNo.trim(), lotReservationId: "", inspectorId: "",
+            })
+            changed = expected !== doneByRequestId.get(requestIds[i])
+          } catch { changed = true }
+        }
+        if (changed) {
+          processedChanged = true
+          issues.push({ rowNum, column: "문서키", message: `${rowNum}행은 이미 입고된 줄인데 내용(품목·수량·LOT·창고)이 달라졌습니다. 이미 입고된 줄은 수정할 수 없습니다. 수정하지 않은 원래 내용으로 올리거나, 추가 입고는 새 문서키로 올려 주세요.` })
+        }
+      }
+    }
 
     for (const { rowNum, line } of parsed) {
       if (line.done || !usable || !order) continue
@@ -216,7 +253,7 @@ async function validateDocuments(tenantId: string, rows: RawImportRow[]): Promis
       status: issues.length > 0 ? "INVALID" : "VALID", issues,
     }
     // 모든 줄이 이미 입고된 문서(마지막 입고로 발주가 입고완료가 된 경우 포함)는 오류가 아니라 '이미 등록'이다
-    if (lines.length > 0 && lines.every((l) => l.done)) {
+    if (lines.length > 0 && lines.every((l) => l.done) && !processedChanged) {
       issues.length = 0
       doc.status = "DUPLICATE"
     }
@@ -290,10 +327,8 @@ export async function importReceipts(input: { rows: RawImportRow[]; acceptPartia
             const poItem = order.items.find((p) => p.item.code === line.itemCode)
             const wh = warehouses.find((w) => w.code === line.warehouseCode)
             if (!poItem || !wh) throw new UserError(`${line.rowNum}행: 발주 품목 또는 창고를 찾을 수 없습니다.`)
-            const accepted = toScaledQty(line.acceptedQty ?? "0")
-            const rejected = toScaledQty(line.rejectedQty ?? "0")
             const result = await createReceivingInspection({
-              requestId: lineRequestId(tenantId, doc.documentKey, docHash, i),
+              requestId: lineRequestId(tenantId, doc.documentKey, i),
               purchaseOrderItemId: poItem.id,
               purchaseOrderId: order.id,
               warehouseId: wh.id,
@@ -301,7 +336,7 @@ export async function importReceipts(input: { rows: RawImportRow[]; acceptPartia
               receivedQty: line.receivedQty ?? "0",
               acceptedQty: line.acceptedQty ?? "0",
               rejectedQty: line.rejectedQty ?? "0",
-              result: accepted === BigInt(0) ? "FAIL" : rejected > BigInt(0) ? "CONDITIONAL" : "PASS",
+              result: lineResultOf(line),
               lotNo: line.lotNo || undefined,
               note: `엑셀 일괄 등록 (${doc.documentKey})`,
             })
