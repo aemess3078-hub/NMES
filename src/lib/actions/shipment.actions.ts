@@ -565,6 +565,8 @@ export async function createShipment(
 
     // D-2: LOT 미관리 품목은 수량만 받고, 같은 창고의 적격 재고(일반 + LOT)에서 입고일 FIFO 로 배정한다. LOT 관리 품목은 그대로.
     const lineItems: Array<{ salesOrderItemId: string; itemId: string; qty: number; lotId?: string | null }> = []
+    // 같은 요청의 앞선 줄이 이미 배정한 수량(아직 예약 행이 만들어지기 전)을 뒤의 줄이 다시 쓰지 않도록 누적한다.
+    const allocatedInRequest = new Map<string, number>()
     for (const item of data.items) {
       const salesOrderItem = salesOrderItemById.get(item.salesOrderItemId)!
       if (salesOrderItem.item.isLotTracked) {
@@ -600,7 +602,7 @@ export async function createShipment(
             continue // 품질검사 미완료·보류·격리 LOT 는 기존 출하 제한대로 제외
           }
         }
-        const reserved = reservedByLot.get(b.lotId ?? "") ?? 0
+        const reserved = (reservedByLot.get(b.lotId ?? "") ?? 0) + (allocatedInRequest.get(`${item.itemId}|${b.lotId ?? ""}`) ?? 0)
         candidates.push({
           balanceId: b.id,
           lotId: b.lotId,
@@ -614,6 +616,8 @@ export async function createShipment(
         throw new Error(`[${salesOrderItem.item.code}] 출하 가능한 재고가 부족합니다. 출하 가능 수량: ${result.availableQty.toLocaleString("ko-KR")}`)
       }
       for (const allocation of result.allocations) {
+        const key = `${item.itemId}|${allocation.lotId ?? ""}`
+        allocatedInRequest.set(key, (allocatedInRequest.get(key) ?? 0) + allocation.qty)
         lineItems.push({ salesOrderItemId: item.salesOrderItemId, itemId: item.itemId, qty: allocation.qty, lotId: allocation.lotId })
       }
     }
