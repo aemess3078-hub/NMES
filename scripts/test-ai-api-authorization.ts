@@ -65,6 +65,8 @@ async function main() {
     // ── AI 활성화(가짜 키·가짜 클라이언트) ─────────────────────────────────────
     process.env.AI_ENABLED = "true"
     process.env.OPENAI_API_KEY = "test-only-not-a-real-key"
+    // 가짜 openai 모듈을 쓰는 테스트임을 가드에 알린다: 로컬 시험 환경에서는 루프백 기준 주소만 허용된다(Phase 8-A).
+    process.env.OPENAI_BASE_URL = "http://127.0.0.1:9"
 
     loginAs(null)
     res = await chat.POST(post("/api/ai-chat/stream", { message: "생산 현황 알려줘" }))
