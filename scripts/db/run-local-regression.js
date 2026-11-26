@@ -21,7 +21,8 @@ fs.mkdirSync(outDir, { recursive: true })
 
 const REF_PATTERN = /exampleprojectref0001|exampleprojectref0002|[a-z0-9]{20}\.supabase\.(co|com)|[a-z0-9]{20}\.pooler\.supabase|aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com/
 // 거부 동작 자체를 검증하는 순수 단위 테스트(연결 없음) — 문자열을 "거부해야 할 입력"으로만 사용한다.
-const REF_ALLOWLIST = new Set(["scripts/test-local-test-db-guard.js"])
+// test-remote-env-guard: 합성 외부 URL·키 문자열을 "거부해야 할 입력"으로만 쓰고 네트워크 호출은 가짜 fetch 로 막는 단위 테스트(Phase 8-A).
+const REF_ALLOWLIST = new Set(["scripts/test-local-test-db-guard.js", "scripts/test-remote-env-guard.ts"])
 
 function fail(message) {
   console.error(`REFUSED: ${message}`)
