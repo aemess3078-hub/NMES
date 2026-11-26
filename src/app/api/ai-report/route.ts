@@ -2,6 +2,7 @@ import { NextRequest } from "next/server"
 import OpenAI from "openai"
 import { isAIEnabled } from "@/lib/services/openai.service"
 import { getCurrentUser } from "@/lib/auth"
+import { assertExternalServiceAllowed } from "@/lib/safety/external-service-guard"
 
 const REPORT_SYSTEM_PROMPT = `당신은 MES(제조실행시스템) 데이터 분석 전문가입니다.
 AI 어시스턴트와 사용자 간의 대화 내역을 분석하여 전문적인 MES 운영 리포트를 작성합니다.
@@ -81,6 +82,7 @@ ${conversationText}
 ${topicInstruction}
 현재 날짜/시간: ${new Date().toLocaleString("ko-KR")}`
 
+  assertExternalServiceAllowed(process.env.OPENAI_BASE_URL ?? "https://api.openai.com", "OpenAI") // 로컬 시험 환경 fail-closed
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   const model = process.env.OPENAI_MODEL_ADVANCED ?? process.env.OPENAI_MODEL ?? "gpt-4o"
 

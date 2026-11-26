@@ -7,6 +7,7 @@
 // 이력/증빙 자료를 다루므로 **비공개(private) 버킷**을 쓰고 다운로드는 짧은 유효시간의
 // signed URL로만 제공한다(§ STEP 6/9). service_role key는 이 파일 밖으로 절대
 // 내보내지 않는다 — 클라이언트에서 직접 Storage를 호출하지 않는다.
+import { assertExternalServiceAllowed } from "@/lib/safety/external-service-guard"
 const BUCKET = "attachments"
 
 function getSupabaseConfig(): { supabaseUrl: string; serviceKey: string } {
@@ -17,6 +18,8 @@ function getSupabaseConfig(): { supabaseUrl: string; serviceKey: string } {
       "파일 저장소 설정이 필요합니다. 환경 변수(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)를 확인하세요."
     )
   }
+  // 로컬 시험 환경에서는 루프백이 아닌 저장소로 나가지 않는다(Phase 8-A 사고 재발 방지, fail-closed).
+  assertExternalServiceAllowed(supabaseUrl, "파일 저장소")
   return { supabaseUrl, serviceKey }
 }
 

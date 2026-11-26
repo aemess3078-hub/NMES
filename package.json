@@ -127,7 +127,9 @@
     "test:regression:local": "node scripts/db/run-local-regression.js",
     "test:user-error-allowlist": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-user-error-allowlist.ts",
     "test:s04-exposure-db": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-s04-exposure-db.ts",
-    "test:error-exposure-static": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-error-exposure-static.ts"
+    "test:error-exposure-static": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-error-exposure-static.ts",
+    "test:remote-env-guard": "ts-node --compiler-options \"{\\\"module\\\":\\\"commonjs\\\"}\" --project tsconfig.json scripts/test-remote-env-guard.ts",
+    "dev:local-safe": "node scripts/db/run-local-dev-server.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

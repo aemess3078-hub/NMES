@@ -10,6 +10,7 @@ import {
   getEquipmentSummary,
   getQualitySummary,
 } from "@/lib/services/mes-data-query.service"
+import { assertExternalServiceAllowed } from "@/lib/safety/external-service-guard"
 
 const MES_SYSTEM_PROMPT = `당신은 NMES(클라우드 제조실행시스템)의 AI 어시스턴트입니다.
 제조업 현장의 생산관리자, 품질관리자, 설비관리자를 돕습니다.
@@ -124,6 +125,7 @@ export async function POST(req: NextRequest) {
     dataContext = "\n[데이터 조회 실패 — 일반적인 안내로 응답해주세요]\n"
   }
 
+  assertExternalServiceAllowed(process.env.OPENAI_BASE_URL ?? "https://api.openai.com", "OpenAI") // 로컬 시험 환경 fail-closed
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   const model = process.env.OPENAI_MODEL_ADVANCED ?? process.env.OPENAI_MODEL ?? "gpt-4o"
   const systemPrompt =

@@ -48,6 +48,14 @@ env.SUPABASE_SERVICE_ROLE_KEY = "local-disabled"
 env.SUPABASE_MANAGEMENT_ACCESS_TOKEN = "local-disabled"
 env.OPENAI_API_KEY = "local-disabled"
 
+// fail-closed: Next 가 실제로 쓰게 될 환경(.env 파일 + 위 환경변수)에 외부 서비스 값이 남아 있으면 서버를 띄우지 않는다.
+try {
+  require("../helpers/remote-env-guard").assertNoRemoteServiceEnv(root, "development", env)
+} catch (e) {
+  console.error(e.message)
+  process.exit(2)
+}
+
 function ensureTenant() {
   const script = `
     const { PrismaClient } = require("@prisma/client")

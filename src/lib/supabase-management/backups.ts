@@ -20,6 +20,7 @@
 // (https://<ref>.supabase.co)에서 파싱해 재사용한다(§ STEP 5 "프로젝트 ref도
 // 기존 env를 우선 재사용한다").
 
+import { assertExternalServiceAllowed } from "@/lib/safety/external-service-guard"
 const MANAGEMENT_API_BASE = "https://api.supabase.com/v1"
 const KNOWN_CNS_SUPABASE_REF = "exampleprojectref0002"
 
@@ -72,6 +73,7 @@ export async function fetchSupabaseBackupsRaw(): Promise<SupabaseBackupsApiRespo
   }
 
   try {
+    assertExternalServiceAllowed(MANAGEMENT_API_BASE, "Supabase 관리 API") // 로컬 시험 환경 fail-closed
     const res = await fetch(`${MANAGEMENT_API_BASE}/projects/${ref}/database/backups`, {
       method: "GET",
       headers: { Authorization: `Bearer ${token}` },

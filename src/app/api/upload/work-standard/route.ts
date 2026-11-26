@@ -1,6 +1,7 @@
 import { getErrorMessage } from "@/lib/utils"
 import { NextRequest, NextResponse } from "next/server"
 import { requireRole, getTenantId } from "@/lib/auth"
+import { assertExternalServiceAllowed } from "@/lib/safety/external-service-guard"
 
 // ─── 상수 ────────────────────────────────────────────────────────────────────
 
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest) {
         { status: 500 },
       )
     }
+
+    assertExternalServiceAllowed(supabaseUrl, "파일 저장소") // 로컬 시험 환경 fail-closed
 
     // ── 3. FormData 파싱 / 파일 검증 ────────────────────────────────
     const formData = await req.formData()

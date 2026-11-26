@@ -1,5 +1,6 @@
 import OpenAI from "openai"
 import type { ChatCompletionTool } from "openai/resources/chat/completions"
+import { assertExternalServiceAllowed } from "@/lib/safety/external-service-guard"
 
 // 싱글턴 클라이언트
 let _client: OpenAI | null = null
@@ -9,6 +10,7 @@ function getClient(): OpenAI {
     if (!process.env.OPENAI_API_KEY) {
       throw new Error("OPENAI_API_KEY 환경변수가 설정되지 않았습니다.")
     }
+    assertExternalServiceAllowed(process.env.OPENAI_BASE_URL ?? "https://api.openai.com", "OpenAI") // 로컬 시험 환경 fail-closed
     _client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   }
   return _client
